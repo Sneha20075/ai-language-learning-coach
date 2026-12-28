@@ -1,6 +1,15 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const { getOrCreateProgress } = require('../utils/progressHelper');
+const {
+  ALLOWED_LEVELS,
+  MIN_PASSWORD_LENGTH,
+  isValidEmail,
+  isValidPassword,
+  sanitizeString,
+  validateLanguage,
+} = require('../utils/validation');
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -8,73 +17,96 @@ const generateToken = (id) => {
   });
 };
 
+function formatUserResponse(user, progress, includeToken = false) {
+  const payload = {
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    nativeLanguage: user.nativeLanguage,
+    targetLanguage: user.targetLanguage,
+    proficiencyLevel: user.proficiencyLevel,
+    role: user.role || 'user',
+    totalXP: progress ? progress.totalXP : user.totalXP || 0,
+    level: progress ? progress.level : Math.floor((user.totalXP || 0) / 100) + 1,
+    streak: progress ? progress.currentStreak : user.streak || 0,
+  };
+  if (includeToken) {
+    payload.token = generateToken(user._id);
+  }
+  return payload;
+}
+
 // @desc    Register new user
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password, nativeLanguage, targetLanguage } = req.body;
+    const name = sanitizeString(req.body?.name, 80);
+    const email = sanitizeString(req.body?.email, 120).toLowerCase();
+    const password = req.body?.password;
+    const nativeLang = validateLanguage(req.body?.nativeLanguage || 'English', null);
+    const targetLang = validateLanguage(req.body?.targetLanguage || 'Spanish', null);
+
+    if (!name || name.length < 2) {
+      return res.status(400).json({ success: false, message: 'Name must be at least 2 characters long.' });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+    }
+    if (!isValidPassword(password)) {
+      return res.status(400).json({
+        success: false,
+        message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+      });
+    }
+    if (!nativeLang || !targetLang) {
+      return res.status(400).json({ success: false, message: 'Please select a supported language.' });
+    }
 
     const userExists = await User.findOne({ email });
     if (userExists) {
-      return res.status(400).json({ success: false, message: 'User already exists' });
+      return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
     }
 
-    // The password will be hashed by the User model's pre-save hook
-    const user = await User.create({ 
-      name, 
-      email, 
+    const user = await User.create({
+      name,
+      email,
       password,
-      nativeLanguage: nativeLanguage || 'English',
-      targetLanguage: targetLanguage || 'Spanish'
+      nativeLanguage: nativeLang,
+      targetLanguage: targetLang,
     });
 
-    if (user) {
-      res.status(201).json({
-        success: true,
-        data: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          nativeLanguage: user.nativeLanguage,
-          targetLanguage: user.targetLanguage,
-          proficiencyLevel: user.proficiencyLevel,
-          totalXP: user.totalXP,
-          streak: user.streak,
-          token: generateToken(user._id),
-        }
-      });
-    }
+    const progress = await getOrCreateProgress(user._id, targetLang);
+
+    return res.status(201).json({
+      success: true,
+      data: formatUserResponse(user, progress, true),
+    });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: 'Could not create account. Please try again.' });
   }
 };
 
 // @desc    Login user
 const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = sanitizeString(req.body?.email, 120).toLowerCase();
+    const password = req.body?.password;
+
+    if (!isValidEmail(email) || typeof password !== 'string' || !password) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email and password.' });
+    }
 
     const user = await User.findOne({ email });
-
     if (user && (await bcrypt.compare(password, user.password))) {
-      res.json({
+      const progress = await getOrCreateProgress(user._id, user.targetLanguage);
+      return res.json({
         success: true,
-        data: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          nativeLanguage: user.nativeLanguage,
-          targetLanguage: user.targetLanguage,
-          proficiencyLevel: user.proficiencyLevel,
-          totalXP: user.totalXP,
-          streak: user.streak,
-          token: generateToken(user._id),
-        }
+        data: formatUserResponse(user, progress, true),
       });
-    } else {
-      res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
+
+    return res.status(401).json({ success: false, message: 'Invalid email or password.' });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: 'Could not log in. Please try again.' });
   }
 };
 
@@ -82,13 +114,13 @@ const loginUser = async (req, res) => {
 const getUserProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user.id).select('-password');
-    if (user) {
-      res.json({ success: true, data: user });
-    } else {
-      res.status(404).json({ success: false, message: 'User not found' });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
     }
+    const progress = await getOrCreateProgress(user._id, user.targetLanguage);
+    return res.json({ success: true, data: formatUserResponse(user, progress, false) });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: 'Could not fetch profile.' });
   }
 };
 
@@ -96,37 +128,60 @@ const getUserProfile = async (req, res) => {
 const updateUserProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-
-    if (user) {
-      user.name = req.body.name || user.name;
-      user.nativeLanguage = req.body.nativeLanguage || user.nativeLanguage;
-      user.targetLanguage = req.body.targetLanguage || user.targetLanguage;
-      user.proficiencyLevel = req.body.proficiencyLevel || user.proficiencyLevel;
-
-      if (req.body.password) {
-        user.password = req.body.password;
-      }
-
-      const updatedUser = await user.save();
-      res.json({
-        success: true,
-        data: {
-          _id: updatedUser._id,
-          name: updatedUser.name,
-          email: updatedUser.email,
-          nativeLanguage: updatedUser.nativeLanguage,
-          targetLanguage: updatedUser.targetLanguage,
-          proficiencyLevel: updatedUser.proficiencyLevel,
-          totalXP: updatedUser.totalXP,
-          streak: updatedUser.streak,
-          token: generateToken(updatedUser._id),
-        }
-      });
-    } else {
-      res.status(404).json({ success: false, message: 'User not found' });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
     }
+
+    if (req.body?.name !== undefined) {
+      const cleanName = sanitizeString(req.body.name, 80);
+      if (cleanName.length < 2) {
+        return res.status(400).json({ success: false, message: 'Name must be at least 2 characters long.' });
+      }
+      user.name = cleanName;
+    }
+
+    if (req.body?.nativeLanguage !== undefined) {
+      const validNative = validateLanguage(req.body.nativeLanguage, null);
+      if (!validNative) {
+        return res.status(400).json({ success: false, message: 'Unsupported native language.' });
+      }
+      user.nativeLanguage = validNative;
+    }
+
+    if (req.body?.targetLanguage !== undefined) {
+      const validTarget = validateLanguage(req.body.targetLanguage, null);
+      if (!validTarget) {
+        return res.status(400).json({ success: false, message: 'Unsupported target language.' });
+      }
+      user.targetLanguage = validTarget;
+    }
+
+    if (req.body?.proficiencyLevel !== undefined) {
+      if (!ALLOWED_LEVELS.includes(req.body.proficiencyLevel)) {
+        return res.status(400).json({ success: false, message: 'Invalid proficiency level.' });
+      }
+      user.proficiencyLevel = req.body.proficiencyLevel;
+    }
+
+    if (req.body?.password !== undefined && req.body.password !== '') {
+      if (!isValidPassword(req.body.password)) {
+        return res.status(400).json({
+          success: false,
+          message: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+        });
+      }
+      user.password = req.body.password;
+    }
+
+    const updatedUser = await user.save();
+    const progress = await getOrCreateProgress(updatedUser._id, updatedUser.targetLanguage);
+
+    return res.json({
+      success: true,
+      data: formatUserResponse(updatedUser, progress, true),
+    });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: 'Could not update profile.' });
   }
 };
 
