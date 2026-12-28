@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
-import { CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
+import { CheckCircle2, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
 import { api, getApiError } from "../utils/api";
 
 function JoinBeta() {
@@ -49,24 +49,41 @@ function JoinBeta() {
 
   return (
     <div className="page-shell flex items-center justify-center">
-      <div className="w-full max-w-lg space-y-6">
-        <header className="text-center space-y-2">
-          <span className="badge-primary">Waitlist</span>
-          <h1 className="text-3xl font-bold text-slate-900">Join the beta waitlist</h1>
-          <p className="text-sm text-slate-600">
-            Your entry is stored in our project database. This app does not send automated emails.
-          </p>
-        </header>
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden bg-white border border-slate-200 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.18)]">
+        {/* Left Panel */}
+        <div className="lg:col-span-5 bg-dark-panel text-white p-8 sm:p-10 relative overflow-hidden flex flex-col justify-between gap-8">
+          <div className="bg-grid-dark opacity-50 absolute inset-0 pointer-events-none" />
+          <div className="relative z-10 space-y-4">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-indigo-200 text-xs font-semibold">
+              Waitlist
+            </span>
+            <h1 className="font-display text-3xl font-extrabold text-white leading-tight">
+              Join the beta waitlist
+            </h1>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Submit your basic learning profile to be recorded in the project database. No automated confirmation emails are sent.
+            </p>
+          </div>
+          <div className="relative z-10 flex items-start gap-3 text-xs text-slate-300 bg-white/5 border border-white/10 rounded-2xl p-4">
+            <ShieldCheck size={18} className="text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Waitlist entries are protected and viewable only by authenticated administrators.
+            </span>
+          </div>
+        </div>
 
-        <div className="card">
+        {/* Right Form */}
+        <div className="lg:col-span-7 p-8 sm:p-10 flex items-center">
           {submitted ? (
-            <div className="text-center py-6 space-y-4">
-              <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-                <CheckCircle2 size={30} aria-hidden="true" />
+            <div className="w-full text-center py-6 space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
+                <CheckCircle2 size={34} aria-hidden="true" />
               </div>
-              <h2 className="text-xl font-bold text-slate-900">You are on the waitlist</h2>
-              <p className="text-sm text-slate-600">
-                Your details have been saved. No confirmation email will be sent.
+              <h2 className="font-display text-2xl font-bold text-slate-900">
+                You are on the waitlist
+              </h2>
+              <p className="text-sm text-slate-600 max-w-sm mx-auto">
+                Your entry has been saved to MongoDB. No email will be sent.
               </p>
               <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
                 <Link to="/signup" className="btn-primary">
@@ -78,7 +95,7 @@ function JoinBeta() {
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <form onSubmit={handleSubmit} className="w-full space-y-4" noValidate>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="waitlist-firstName" className="label-text">
@@ -159,7 +176,7 @@ function JoinBeta() {
                 </div>
               )}
 
-              <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+              <button type="submit" disabled={loading} className="btn-primary w-full py-3 mt-2">
                 {loading ? (
                   <>
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />

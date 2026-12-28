@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { motion } from "framer-motion";
 import {
   Camera,
   VideoOff,
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   XCircle,
   Upload,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { api, getApiError } from "../utils/api";
@@ -28,13 +30,11 @@ function ObjectDetection() {
   const [results, setResults] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
 
-  // Camera refs — track MediaStream in a ref so cleanup ALWAYS stops tracks reliably
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const [cameraActive, setCameraActive] = useState(false);
 
-  // Drawing refs
   const drawCanvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [tool, setTool] = useState("pencil");
@@ -70,7 +70,6 @@ function ObjectDetection() {
     }
   }, [stopCamera]);
 
-  // Stop camera cleanly on tab switch AND page unmount
   useEffect(() => {
     if (activeTab === TAB_CAMERA) {
       startCamera();
@@ -82,7 +81,6 @@ function ObjectDetection() {
     };
   }, [activeTab, startCamera, stopCamera]);
 
-  // Init draw canvas
   useEffect(() => {
     if (activeTab === TAB_DRAW && drawCanvasRef.current) {
       const canvas = drawCanvasRef.current;
@@ -229,56 +227,55 @@ function ObjectDetection() {
 
   return (
     <div className="page-shell">
-      <div className="page-container space-y-6">
-        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-slate-900">Photo Translator</h1>
-            <p className="text-sm text-slate-600">
-              Capture a photo, upload an image, or sketch an object to learn its{" "}
-              <span className="font-semibold text-slate-900">{targetLanguage}</span> name and take a quick quiz.
+      <div className="page-container space-y-8">
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <span className="badge-primary">
+              <Sparkles size={13} aria-hidden="true" />
+              Visual Vocabulary
+            </span>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900">
+              Photo Translator
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
+              Capture a photo, upload an image, or draw a sketch to learn its{" "}
+              <span className="font-semibold text-slate-900">{targetLanguage}</span> name and test yourself with a quick quiz.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <LanguageSwitcher id="photo-language-switcher" />
-            <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab(TAB_CAMERA);
-                  setResults(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
-                  activeTab === TAB_CAMERA
-                    ? "bg-indigo-600 text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Camera
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab(TAB_DRAW);
-                  setResults(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
-                  activeTab === TAB_DRAW
-                    ? "bg-indigo-600 text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Sketch
-              </button>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
+              {[
+                { key: TAB_CAMERA, label: "Camera" },
+                { key: TAB_DRAW, label: "Sketch" },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(t.key);
+                    setResults(null);
+                  }}
+                  className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                    activeTab === t.key
+                      ? "bg-white text-indigo-700 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
           </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Input Panel */}
-          <div className="lg:col-span-7 card space-y-4">
+          {/* Studio Input Panel */}
+          <div className="lg:col-span-7 card p-5 sm:p-6 space-y-5">
             {activeTab === TAB_CAMERA ? (
               <>
-                <div className="relative aspect-video bg-slate-900 rounded-2xl overflow-hidden">
+                <div className="relative aspect-video bg-slate-950 rounded-2xl overflow-hidden shadow-inner">
                   <video
                     ref={videoRef}
                     autoPlay
@@ -287,10 +284,27 @@ function ObjectDetection() {
                     className="w-full h-full object-cover"
                   />
                   <canvas ref={canvasRef} className="hidden" />
+
+                  {/* Viewfinder Corner Brackets */}
+                  {cameraActive && (
+                    <div className="pointer-events-none absolute inset-5">
+                      <span className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-white/80 rounded-tl-lg" />
+                      <span className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-white/80 rounded-tr-lg" />
+                      <span className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-white/80 rounded-bl-lg" />
+                      <span className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-white/80 rounded-br-lg" />
+                    </div>
+                  )}
+
+                  {loading && (
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-emerald-400 shadow-[0_0_16px_4px_rgba(52,211,153,0.6)] animate-scanline" />
+                  )}
+
                   {!cameraActive && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-slate-300">
-                      <VideoOff size={36} aria-hidden="true" />
-                      <p className="text-sm">Camera is not active.</p>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-slate-300 bg-dark-panel">
+                      <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center">
+                        <VideoOff size={28} aria-hidden="true" />
+                      </div>
+                      <p className="text-sm font-medium">Camera is turned off</p>
                       <button type="button" onClick={startCamera} className="btn-primary">
                         Enable camera
                       </button>
@@ -310,7 +324,7 @@ function ObjectDetection() {
                     ) : (
                       <Camera size={16} aria-hidden="true" />
                     )}
-                    Capture & translate
+                    Capture &amp; translate
                   </button>
                   <label className="btn-secondary cursor-pointer">
                     <Upload size={16} aria-hidden="true" />
@@ -331,7 +345,7 @@ function ObjectDetection() {
               </>
             ) : (
               <>
-                <div className="border-2 border-slate-300 rounded-2xl overflow-hidden bg-white">
+                <div className="border-2 border-slate-200 rounded-2xl overflow-hidden bg-white shadow-inner">
                   <canvas
                     ref={drawCanvasRef}
                     onMouseDown={startDrawing}
@@ -346,12 +360,12 @@ function ObjectDetection() {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setTool("pencil")}
-                      className={tool === "pencil" ? "btn-primary !py-2" : "btn-secondary !py-2"}
+                      className={tool === "pencil" ? "btn-primary !py-2 !px-3.5" : "btn-secondary !py-2 !px-3.5"}
                     >
                       <Pencil size={15} aria-hidden="true" />
                       Pencil
@@ -359,7 +373,7 @@ function ObjectDetection() {
                     <button
                       type="button"
                       onClick={() => setTool("eraser")}
-                      className={tool === "eraser" ? "btn-primary !py-2" : "btn-secondary !py-2"}
+                      className={tool === "eraser" ? "btn-primary !py-2 !px-3.5" : "btn-secondary !py-2 !px-3.5"}
                     >
                       <Eraser size={15} aria-hidden="true" />
                       Eraser
@@ -367,7 +381,7 @@ function ObjectDetection() {
                     <button
                       type="button"
                       onClick={clearCanvas}
-                      className="btn-secondary !py-2 text-rose-700"
+                      className="btn-danger !py-2 !px-3.5"
                     >
                       <Trash2 size={15} aria-hidden="true" />
                       Clear
@@ -375,8 +389,8 @@ function ObjectDetection() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label htmlFor="brush-size" className="text-xs font-medium text-slate-600">
-                      Size {brushSize}px
+                    <label htmlFor="brush-size" className="text-xs font-mono font-semibold text-slate-600">
+                      {brushSize}px
                     </label>
                     <input
                       id="brush-size"
@@ -397,10 +411,10 @@ function ObjectDetection() {
                             setTool("pencil");
                           }}
                           aria-label={`Select brush color ${c}`}
-                          className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                          className={`w-6 h-6 rounded-full border-2 cursor-pointer transition ${
                             brushColor === c && tool === "pencil"
-                              ? "border-slate-900 scale-110"
-                              : "border-transparent"
+                              ? "border-slate-900 scale-110 ring-2 ring-indigo-300"
+                              : "border-white shadow-sm"
                           }`}
                           style={{ backgroundColor: c }}
                         />
@@ -415,9 +429,7 @@ function ObjectDetection() {
                   disabled={loading}
                   className="btn-primary w-full sm:w-auto"
                 >
-                  {loading ? (
-                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                  ) : null}
+                  {loading && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
                   Analyze sketch
                 </button>
               </>
@@ -426,40 +438,48 @@ function ObjectDetection() {
             {error && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700"
+                className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700"
               >
                 {error}
               </div>
             )}
           </div>
 
-          {/* Results Panel */}
+          {/* Results Column */}
           <div className="lg:col-span-5 space-y-4">
             {loading && (
-              <div className="card text-center py-12 space-y-3">
-                <Loader2
-                  size={28}
-                  className="text-indigo-600 animate-spin mx-auto"
-                  aria-hidden="true"
-                />
-                <p className="text-sm text-slate-600">Analyzing image with Gemini...</p>
+              <div className="card text-center py-14 space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center mx-auto">
+                  <Loader2
+                    size={24}
+                    className="text-indigo-600 animate-spin"
+                    aria-hidden="true"
+                  />
+                </div>
+                <p className="text-sm font-medium text-slate-700">Analyzing with Gemini...</p>
               </div>
             )}
 
             {!loading && !results && (
-              <div className="card text-center py-12 space-y-2 border-dashed border-slate-300">
-                <Camera size={28} className="text-slate-400 mx-auto" aria-hidden="true" />
-                <p className="text-sm font-medium text-slate-700">No scan results yet</p>
-                <p className="text-sm text-slate-500">
-                  Capture a photo, upload an image, or draw a sketch to translate it.
+              <div className="card text-center py-14 space-y-3 border-dashed border-2 border-slate-300 bg-slate-50/60 shadow-none">
+                <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                  <Camera size={24} aria-hidden="true" />
+                </div>
+                <p className="font-display font-bold text-slate-800">Ready to translate</p>
+                <p className="text-sm text-slate-500 max-w-xs mx-auto">
+                  Capture a photo, upload an image, or draw a sketch on the left to see its translation and quiz.
                 </p>
               </div>
             )}
 
             {!loading && results && (
-              <div className="space-y-4">
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-4"
+              >
                 {results.encouragement && (
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm font-medium text-emerald-900">
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-900">
                     {results.encouragement}
                   </div>
                 )}
@@ -468,20 +488,20 @@ function ObjectDetection() {
                   <div key={idx} className="card space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                          {obj.objectName}
-                        </div>
-                        <h2 className="text-2xl font-bold text-indigo-700 mt-0.5">
+                        <span className="badge-primary mb-2">{obj.objectName}</span>
+                        <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
                           {obj.targetWord || obj.objectName}
                         </h2>
                         {obj.pronunciation && (
-                          <div className="text-sm text-slate-600">/{obj.pronunciation}/</div>
+                          <div className="text-sm font-mono text-slate-500 mt-0.5">
+                            /{obj.pronunciation}/
+                          </div>
                         )}
                       </div>
                       <button
                         type="button"
                         onClick={() => speak(obj.targetWord || obj.objectName)}
-                        className="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 cursor-pointer shrink-0"
+                        className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                         aria-label={`Listen to ${obj.targetWord || obj.objectName}`}
                       >
                         <Volume2 size={18} aria-hidden="true" />
@@ -489,14 +509,14 @@ function ObjectDetection() {
                     </div>
 
                     {obj.hindiTranslation && (
-                      <div className="text-sm text-slate-700">
-                        <span className="font-semibold">Hindi: </span>
+                      <div className="text-sm text-slate-700 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200/80">
+                        <span className="font-semibold text-slate-900">Hindi gloss: </span>
                         {obj.hindiTranslation}
                       </div>
                     )}
 
                     {obj.example && (
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-sm">
+                      <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-1 text-sm">
                         <div className="font-semibold text-slate-900">{obj.example}</div>
                         {obj.exampleTranslation && (
                           <div className="text-slate-600">{obj.exampleTranslation}</div>
@@ -504,9 +524,8 @@ function ObjectDetection() {
                       </div>
                     )}
 
-                    {/* Quick Quiz Question returned by backend JSON */}
                     {obj.quiz?.question && Array.isArray(obj.quiz.options) && (
-                      <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                      <div className="pt-4 border-t border-slate-200 space-y-2.5">
                         <div className="text-xs font-bold uppercase tracking-wide text-indigo-700">
                           Quick Quiz
                         </div>
@@ -559,7 +578,7 @@ function ObjectDetection() {
                     )}
                   </div>
                 ))}
-              </div>
+              </motion.div>
             )}
           </div>
         </div>

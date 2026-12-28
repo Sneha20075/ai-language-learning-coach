@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Trophy, Flame } from "lucide-react";
+import { Trophy, Flame, Award } from "lucide-react";
 import { api, getApiError } from "../utils/api";
 import { LoadingState, ErrorState, EmptyState } from "../components/StateViews";
 
@@ -11,6 +11,12 @@ function getInitials(name = "Learner") {
     .map((n) => n[0].toUpperCase())
     .join("");
 }
+
+const RANK_STYLES = [
+  "bg-indigo-50 border-indigo-300 ring-1 ring-indigo-200",
+  "bg-white border-slate-200",
+  "bg-white border-slate-200",
+];
 
 const Leaderboard = () => {
   const [leaderboard, setLeaderboard] = useState([]);
@@ -43,28 +49,72 @@ const Leaderboard = () => {
       <div className="page-shell">
         <EmptyState
           title="No learners ranked yet"
-          message="Create an account and complete a lesson or flashcard review to appear on the leaderboard."
+          message="Create an account and complete a lesson, quiz, or flashcard review to appear here."
         />
       </div>
     );
   }
 
+  const topThree = leaderboard.slice(0, 3);
+
   return (
     <div className="page-shell">
       <div className="page-container max-w-4xl space-y-8">
-        <header className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-slate-900">Leaderboard</h1>
-            <p className="text-sm text-slate-600">
-              Learners ranked by total XP stored in the database.
+        {/* Header Banner */}
+        <header className="rounded-3xl bg-dark-panel text-white p-7 sm:p-9 relative overflow-hidden flex items-center justify-between gap-4">
+          <div className="bg-grid-dark opacity-45 absolute inset-0 pointer-events-none" />
+          <div className="relative z-10 space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-indigo-200 text-xs font-semibold">
+              <Trophy size={13} aria-hidden="true" />
+              Live Rankings
+            </span>
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white">
+              Leaderboard
+            </h1>
+            <p className="text-sm text-slate-300">
+              Real learners ranked by total XP stored in MongoDB.
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <Trophy size={22} aria-hidden="true" />
+          <div className="relative z-10 hidden sm:flex w-14 h-14 rounded-2xl bg-white/10 border border-white/15 text-amber-300 items-center justify-center shrink-0">
+            <Award size={28} aria-hidden="true" />
           </div>
         </header>
 
-        <div className="card p-0 overflow-hidden">
+        {/* Top Podium (only real entries from DB) */}
+        {topThree.length > 0 && (
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {topThree.map((entry, idx) => (
+              <div
+                key={entry._id || idx}
+                className={`rounded-2xl border p-6 text-center space-y-3 shadow-sm ${
+                  RANK_STYLES[idx] || "bg-white border-slate-200"
+                }`}
+              >
+                <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-indigo-600 text-white font-mono text-xs font-bold">
+                  #{idx + 1}
+                </span>
+                <div className="w-14 h-14 rounded-full bg-gradient-to-br from-indigo-500 to-indigo-700 text-white font-display text-lg font-bold flex items-center justify-center mx-auto shadow-sm">
+                  {getInitials(entry.name)}
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-bold text-slate-900 truncate">
+                    {entry.name}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {entry.targetLanguage || "—"} · Lv. {entry.level || 1}
+                  </p>
+                </div>
+                <div className="font-display text-2xl font-extrabold text-indigo-700 tabular-nums">
+                  {entry.totalXP || 0}{" "}
+                  <span className="text-xs font-semibold text-slate-500">XP</span>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Full Table */}
+        <section className="card p-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -76,10 +126,10 @@ const Leaderboard = () => {
                   <th className="py-3.5 px-4 sm:px-6 text-right">XP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/80 text-sm">
                 {leaderboard.map((entry, idx) => (
-                  <tr key={entry._id || idx} className="hover:bg-slate-50/70 transition">
-                    <td className="py-4 px-4 sm:px-6 font-bold text-slate-700 tabular-nums">
+                  <tr key={entry._id || idx} className="hover:bg-slate-50/80 transition">
+                    <td className="py-4 px-4 sm:px-6 font-mono font-bold text-slate-700 tabular-nums">
                       #{idx + 1}
                     </td>
                     <td className="py-4 px-4 sm:px-6">
@@ -97,12 +147,12 @@ const Leaderboard = () => {
                       {entry.targetLanguage || "—"}
                     </td>
                     <td className="py-4 px-4 sm:px-6">
-                      <span className="inline-flex items-center gap-1 text-emerald-700 font-medium tabular-nums">
-                        <Flame size={15} aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-xs font-mono font-semibold tabular-nums">
+                        <Flame size={13} aria-hidden="true" />
                         {entry.streak || 0}d
                       </span>
                     </td>
-                    <td className="py-4 px-4 sm:px-6 text-right font-bold text-slate-900 tabular-nums">
+                    <td className="py-4 px-4 sm:px-6 text-right font-mono font-bold text-slate-900 tabular-nums">
                       {entry.totalXP || 0}
                     </td>
                   </tr>
@@ -110,7 +160,7 @@ const Leaderboard = () => {
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

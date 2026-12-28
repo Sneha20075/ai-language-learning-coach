@@ -1,5 +1,19 @@
 import { useState, useEffect, useRef } from "react";
-import { Send, ImagePlus, X, Mic, MicOff, Volume2, RotateCcw, Loader2 } from "lucide-react";
+import { motion } from "framer-motion";
+import {
+  Send,
+  ImagePlus,
+  X,
+  Mic,
+  MicOff,
+  Volume2,
+  RotateCcw,
+  Sparkles,
+  Lightbulb,
+  CheckCircle2,
+  AlertCircle,
+  Bot,
+} from "lucide-react";
 import { toast } from "react-toastify";
 import { api, getApiError } from "../utils/api";
 import { useAuth } from "../context/AuthContext";
@@ -22,9 +36,26 @@ const SUGGESTIONS = [
 
 const INITIAL_MESSAGE = {
   sender: "ai",
-  text: "Hi! Write a message in your target language, ask a grammar question, or attach an image. I will reply, correct any mistakes, and explain why.",
+  text: "Hi! Write a message in your target language, ask a grammar question, or attach a photo. I will reply, point out any real mistakes, and explain why.",
   time: "",
 };
+
+function ScoreMiniBar({ label, value }) {
+  const safeVal = Math.max(0, Math.min(100, Number(value) || 0));
+  const color =
+    safeVal >= 80 ? "bg-emerald-500" : safeVal >= 60 ? "bg-indigo-500" : "bg-amber-500";
+  return (
+    <div className="flex-1 min-w-[90px] space-y-1">
+      <div className="flex justify-between text-xs font-medium text-slate-600">
+        <span>{label}</span>
+        <span className="font-mono font-semibold text-slate-900">{safeVal}</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+        <div className={`h-full rounded-full transition-all duration-300 ${color}`} style={{ width: `${safeVal}%` }} />
+      </div>
+    </div>
+  );
+}
 
 function AIChat() {
   const { targetLanguage, syncStats } = useAuth();
@@ -32,7 +63,7 @@ function AIChat() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState("");
-  const [imageData, setImageData] = useState(null); // { preview, base64, mimeType }
+  const [imageData, setImageData] = useState(null);
   const [isRecording, setIsRecording] = useState(false);
   const [personality, setPersonality] = useState("Friendly Buddy");
   const [mode, setMode] = useState("Casual Conversation");
@@ -120,7 +151,7 @@ function AIChat() {
       setImageData({
         preview: result,
         base64,
-        mimeType: file.type, // Preserve the REAL MIME type
+        mimeType: file.type,
       });
     };
     reader.readAsDataURL(file);
@@ -206,17 +237,22 @@ function AIChat() {
 
   return (
     <div className="flex flex-col h-[calc(100dvh-4rem)] bg-slate-50">
-      {/* Sticky sub-toolbar — stays inside flex flow so it never overlaps messages */}
-      <div className="shrink-0 bg-white border-b border-slate-200 px-4 sm:px-6 py-3">
+      {/* Studio Toolbar — in normal flex flow so messages never overlap */}
+      <div className="shrink-0 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 sm:px-6 py-3">
         <div className="max-w-4xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                AI Coach
-              </h1>
-              <p className="text-xs text-slate-500">
-                Remembers last 10 messages · {personality}
-              </p>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-dark-panel text-emerald-400 flex items-center justify-center shadow-sm shrink-0">
+                <Bot size={20} aria-hidden="true" />
+              </div>
+              <div>
+                <h1 className="font-display text-base font-bold text-slate-900 leading-tight">
+                  AI Coach
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {personality} · remembers last 10 messages
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -229,7 +265,7 @@ function AIChat() {
             </button>
           </div>
 
-          {/* Mobile-friendly controls */}
+          {/* Mobile-friendly Selectors */}
           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
             <label htmlFor="chat-personality" className="sr-only">
               Coach personality
@@ -238,7 +274,7 @@ function AIChat() {
               id="chat-personality"
               value={personality}
               onChange={(e) => setPersonality(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300/90 text-xs sm:text-sm font-medium text-slate-800 hover:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 cursor-pointer"
             >
               {PERSONALITIES.map((p) => (
                 <option key={p} value={p}>
@@ -254,7 +290,7 @@ function AIChat() {
               id="chat-mode"
               value={mode}
               onChange={(e) => setMode(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300/90 text-xs sm:text-sm font-medium text-slate-800 hover:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 cursor-pointer"
             >
               {MODES.map((m) => (
                 <option key={m} value={m}>
@@ -270,6 +306,7 @@ function AIChat() {
                 onClick={handleReset}
                 className="hidden md:inline-flex btn-secondary !py-2 !px-3"
                 aria-label="Reset conversation"
+                title="Reset conversation"
               >
                 <RotateCcw size={15} aria-hidden="true" />
               </button>
@@ -278,33 +315,36 @@ function AIChat() {
         </div>
       </div>
 
-      {/* Scrollable Messages Area */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
-        <div className="max-w-4xl mx-auto space-y-4">
+      {/* Scrollable Chat Stream */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-dot-light/30">
+        <div className="max-w-4xl mx-auto space-y-5">
           {messages.map((msg, idx) => {
             const isAI = msg.sender === "ai";
             return (
-              <div
+              <motion.div
                 key={idx}
-                className={`flex flex-col ${isAI ? "items-start" : "items-end"} gap-1`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22 }}
+                className={`flex flex-col ${isAI ? "items-start" : "items-end"} gap-1.5`}
               >
-                <span className="text-xs font-medium text-slate-500 px-1">
+                <span className="text-xs font-medium text-slate-500 px-1.5">
                   {isAI ? "AI Coach" : "You"}
                   {msg.time ? ` · ${msg.time}` : ""}
                 </span>
 
                 <div
-                  className={`max-w-[92%] sm:max-w-[80%] rounded-2xl px-4 py-3 space-y-3 text-sm leading-relaxed ${
+                  className={`max-w-[92%] sm:max-w-[82%] rounded-2xl px-4 py-3.5 space-y-3 text-sm sm:text-[15px] leading-relaxed ${
                     isAI
-                      ? "bg-white border border-slate-200 text-slate-900 shadow-sm"
-                      : "bg-indigo-600 text-white"
+                      ? "bg-white border border-slate-200/90 text-slate-900 rounded-tl-sm shadow-[0_2px_12px_-4px_rgba(15,23,42,0.08)]"
+                      : "bg-gradient-to-br from-indigo-500 to-indigo-700 text-white rounded-tr-sm shadow-[0_6px_18px_-6px_rgba(79,70,229,0.5)]"
                   }`}
                 >
                   {msg.image && (
                     <img
                       src={msg.image}
                       alt="Uploaded context"
-                      className="max-h-60 rounded-xl border border-black/10 object-contain"
+                      className="max-h-60 rounded-xl border border-black/10 object-contain bg-white"
                     />
                   )}
 
@@ -314,7 +354,7 @@ function AIChat() {
                       <button
                         type="button"
                         onClick={() => speak(msg.text)}
-                        className="p-1 text-slate-500 hover:text-indigo-600 shrink-0 cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 shrink-0 cursor-pointer transition"
                         aria-label="Listen to coach reply"
                       >
                         <Volume2 size={16} aria-hidden="true" />
@@ -324,40 +364,40 @@ function AIChat() {
 
                   {/* Structured Correction */}
                   {isAI && msg.hasCorrection && msg.correction && (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
-                      <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                    <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-950 space-y-1.5 text-sm">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-800">
+                        <CheckCircle2 size={14} aria-hidden="true" />
                         Correction
                       </div>
-                      <p className="font-semibold">{msg.correction}</p>
-                      {msg.explanation && <p className="text-amber-900">{msg.explanation}</p>}
+                      <p className="font-semibold text-slate-900">{msg.correction}</p>
+                      {msg.explanation && (
+                        <p className="text-amber-950/90 leading-relaxed">{msg.explanation}</p>
+                      )}
                     </div>
                   )}
 
                   {isAI && msg.naturalPhrasing && (
-                    <div className="text-xs sm:text-sm text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                    <div className="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200/90">
                       <span className="font-semibold text-slate-900">Natural phrasing: </span>
                       {msg.naturalPhrasing}
                     </div>
                   )}
 
                   {isAI && msg.dailyTip && (
-                    <div className="text-xs text-indigo-800 bg-indigo-50 p-2.5 rounded-lg border border-indigo-200">
-                      <span className="font-semibold">Tip: </span>
-                      {msg.dailyTip}
+                    <div className="flex items-start gap-2 text-sm text-indigo-900 bg-indigo-50/80 p-3 rounded-xl border border-indigo-200/80">
+                      <Lightbulb size={16} className="text-indigo-600 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        <strong className="font-semibold">Tip: </strong>
+                        {msg.dailyTip}
+                      </span>
                     </div>
                   )}
 
                   {isAI && msg.scores && (
-                    <div className="flex flex-wrap gap-2 pt-1 text-xs font-medium text-slate-600">
-                      <span className="px-2 py-0.5 rounded bg-slate-100">
-                        Grammar: {msg.scores.grammar}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100">
-                        Clarity: {msg.scores.clarity}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100">
-                        Fluency: {msg.scores.fluency}
-                      </span>
+                    <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-100">
+                      <ScoreMiniBar label="Grammar" value={msg.scores.grammar} />
+                      <ScoreMiniBar label="Clarity" value={msg.scores.clarity} />
+                      <ScoreMiniBar label="Fluency" value={msg.scores.fluency} />
                     </div>
                   )}
                 </div>
@@ -369,20 +409,25 @@ function AIChat() {
                         key={sIdx}
                         type="button"
                         onClick={() => handleSubmit(null, s)}
-                        className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-300 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm px-3.5 py-1.5 rounded-full bg-white border border-slate-300 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/60 hover:text-indigo-700 transition cursor-pointer shadow-sm"
                       >
+                        <Sparkles size={12} aria-hidden="true" />
                         {s}
                       </button>
                     ))}
                   </div>
                 )}
-              </div>
+              </motion.div>
             );
           })}
 
           {loading && (
-            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-sm text-slate-600">
-              <Loader2 size={16} className="animate-spin text-indigo-600" aria-hidden="true" />
+            <div className="inline-flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-white border border-slate-200 shadow-sm text-sm text-slate-600">
+              <span className="inline-flex gap-1" aria-hidden="true">
+                <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:-0.25s]" />
+                <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:-0.12s]" />
+                <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce" />
+              </span>
               <span>AI Coach is thinking...</span>
             </div>
           )}
@@ -390,14 +435,17 @@ function AIChat() {
           {errorBanner && (
             <div
               role="alert"
-              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-rose-800"
+              className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-rose-800 shadow-sm"
             >
-              <span>{errorBanner}</span>
+              <div className="flex items-start gap-2.5">
+                <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorBanner}</span>
+              </div>
               {lastPayload && (
                 <button
                   type="button"
                   onClick={() => sendRequest(lastPayload)}
-                  className="btn-secondary !py-1.5 !px-3 !text-xs shrink-0"
+                  className="btn-secondary !py-1.5 !px-3.5 !text-xs shrink-0"
                 >
                   Retry
                 </button>
@@ -409,8 +457,8 @@ function AIChat() {
         </div>
       </div>
 
-      {/* Composer Footer — stays in normal flex flow below messages */}
-      <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-6 py-3">
+      {/* Bottom Composer — normal flex flow, never overlaps messages */}
+      <div className="shrink-0 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-4 sm:px-6 py-3.5">
         <div className="max-w-4xl mx-auto space-y-2.5">
           {messages.length === 1 && (
             <div className="flex gap-2 overflow-x-auto pb-1">
@@ -419,7 +467,7 @@ function AIChat() {
                   key={s}
                   type="button"
                   onClick={() => handleSubmit(null, s)}
-                  className="whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 font-medium transition cursor-pointer"
+                  className="whitespace-nowrap text-xs sm:text-sm px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 font-medium transition cursor-pointer"
                 >
                   {s}
                 </button>
@@ -433,7 +481,7 @@ function AIChat() {
                 <img
                   src={imageData.preview}
                   alt="Attached preview"
-                  className="w-16 h-16 object-cover rounded-xl border border-slate-200"
+                  className="w-16 h-16 object-cover rounded-xl border border-slate-200 shadow-sm"
                 />
                 <button
                   type="button"
@@ -444,12 +492,14 @@ function AIChat() {
                   <X size={13} aria-hidden="true" />
                 </button>
               </div>
-              <span className="text-xs text-slate-600">{imageData.mimeType}</span>
+              <span className="text-xs font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                {imageData.mimeType}
+              </span>
             </div>
           )}
 
           {isRecording && (
-            <div className="flex items-center gap-2 text-xs font-medium text-indigo-700">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-indigo-700">
               <div className="voice-wave-container" aria-hidden="true">
                 {[...Array(5)].map((_, i) => (
                   <div key={i} className="voice-bar" />
@@ -461,10 +511,11 @@ function AIChat() {
 
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
             <label
-              className="w-10 h-10 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50 flex items-center justify-center cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 hover:text-indigo-600 hover:border-indigo-300 flex items-center justify-center cursor-pointer shrink-0 transition"
               aria-label="Attach an image"
+              title="Attach image"
             >
-              <ImagePlus size={18} aria-hidden="true" />
+              <ImagePlus size={19} aria-hidden="true" />
               <input
                 type="file"
                 className="hidden"
@@ -477,16 +528,17 @@ function AIChat() {
               type="button"
               onClick={toggleRecording}
               aria-label={isRecording ? "Stop voice input" : "Start voice input"}
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition cursor-pointer ${
+              title={isRecording ? "Stop voice input" : "Voice input"}
+              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 transition cursor-pointer ${
                 isRecording
-                  ? "bg-indigo-600 border-indigo-600 text-white"
-                  : "border-slate-300 text-slate-600 hover:bg-slate-50"
+                  ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
+                  : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 hover:border-indigo-300"
               }`}
             >
               {isRecording ? (
-                <MicOff size={18} aria-hidden="true" />
+                <MicOff size={19} aria-hidden="true" />
               ) : (
-                <Mic size={18} aria-hidden="true" />
+                <Mic size={19} aria-hidden="true" />
               )}
             </button>
 
@@ -498,15 +550,15 @@ function AIChat() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={`Type a message in ${targetLanguage}...`}
-              className="input-field flex-1"
+              placeholder={`Message AI Coach in ${targetLanguage}...`}
+              className="input-field flex-1 h-11"
             />
 
             <button
               type="submit"
               disabled={loading || (!input.trim() && !imageData)}
               aria-label="Send message"
-              className="btn-primary !px-4 !py-2.5 shrink-0"
+              className="btn-primary h-11 !px-4 sm:!px-5 shrink-0"
             >
               <Send size={17} aria-hidden="true" />
               <span className="hidden sm:inline">Send</span>

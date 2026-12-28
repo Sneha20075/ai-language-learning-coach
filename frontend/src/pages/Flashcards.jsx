@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { motion } from "framer-motion";
 import { RotateCw, RefreshCw, Volume2, ArrowLeft, ArrowRight } from "lucide-react";
 import { toast } from "react-toastify";
 import { api, getApiError } from "../utils/api";
@@ -73,7 +74,6 @@ function Flashcards() {
 
       setSubmitting(true);
       try {
-        // SM-2 schedule is validated and computed strictly on the server
         const res = await api.post("/api/features/flashcards/review", {
           cardId: card._id,
           quality,
@@ -114,7 +114,6 @@ function Flashcards() {
     [cards, currentIndex, submitting, syncStats, handleNext]
   );
 
-  // Keyboard support: Space/Enter flip, 1/2/3 rate, ArrowLeft/ArrowRight navigate
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
@@ -169,15 +168,19 @@ function Flashcards() {
   }
 
   const currentCard = cards[currentIndex];
+  const deckPct = Math.round(((currentIndex + 1) / cards.length) * 100);
 
   return (
     <div className="page-shell">
       <div className="page-container max-w-2xl space-y-6">
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-slate-900">Flashcards</h1>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900">
+              Flashcards
+            </h1>
             <p className="text-sm text-slate-600">
-              Card {currentIndex + 1} of {cards.length} · Server-side SM-2 scheduling
+              Card <strong className="font-mono text-slate-900">{currentIndex + 1}</strong> of{" "}
+              <strong className="font-mono text-slate-900">{cards.length}</strong> · Server-side SM-2
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -200,45 +203,84 @@ function Flashcards() {
           </div>
         </header>
 
-        {/* Accessible Flip Card */}
-        <button
-          type="button"
-          onClick={() => setIsFlipped((prev) => !prev)}
-          aria-label={isFlipped ? "Show front of flashcard" : "Show back of flashcard"}
-          aria-pressed={isFlipped}
-          className={`w-full min-h-[280px] sm:min-h-[320px] rounded-3xl border-2 p-8 flex flex-col items-center justify-center text-center gap-4 shadow-sm transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
-            isFlipped
-              ? "bg-indigo-600 border-indigo-600 text-white"
-              : "bg-white border-slate-200 hover:border-indigo-300 text-slate-900"
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide opacity-80">
-            <span>{isFlipped ? "Meaning" : targetLanguage}</span>
-            {currentCard.category && (
-              <>
-                <span>•</span>
-                <span>{currentCard.category}</span>
-              </>
-            )}
-          </div>
+        {/* Progress Track */}
+        <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
+            style={{ width: `${deckPct}%` }}
+          />
+        </div>
 
-          <div className="text-3xl sm:text-5xl font-bold break-words max-w-full">
-            {isFlipped ? currentCard.translation : currentCard.word}
-          </div>
+        {/* 3D Tactile Flip Card */}
+        <div style={{ perspective: "1400px" }}>
+          <motion.button
+            type="button"
+            onClick={() => setIsFlipped((prev) => !prev)}
+            animate={{ rotateY: isFlipped ? 180 : 0 }}
+            transition={{ type: "spring", stiffness: 260, damping: 24 }}
+            style={{ transformStyle: "preserve-3d" }}
+            aria-label={isFlipped ? "Show front of flashcard" : "Show back of flashcard"}
+            aria-pressed={isFlipped}
+            className="relative w-full h-[300px] sm:h-[340px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600 rounded-3xl"
+          >
+            {/* Front Face */}
+            <div
+              style={{ backfaceVisibility: "hidden" }}
+              className="absolute inset-0 rounded-3xl bg-white border-2 border-slate-200 hover:border-indigo-300 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.16)] p-8 flex flex-col items-center justify-between text-center"
+            >
+              <div className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span>{targetLanguage}</span>
+                <span>{currentCard.category || "Vocabulary"}</span>
+              </div>
 
-          {currentCard.pronunciation && (
-            <div className={`text-sm ${isFlipped ? "text-indigo-100" : "text-slate-600"}`}>
-              /{currentCard.pronunciation}/
+              <div className="space-y-2">
+                <div className="font-display text-4xl sm:text-5xl font-extrabold text-slate-900 break-words">
+                  {currentCard.word}
+                </div>
+                {currentCard.pronunciation && (
+                  <div className="text-sm font-mono text-indigo-600">
+                    /{currentCard.pronunciation}/
+                  </div>
+                )}
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <RotateCw size={14} aria-hidden="true" />
+                <span>Click card or press Space to reveal meaning</span>
+              </div>
             </div>
-          )}
 
-          <div className="flex items-center gap-2 pt-2 text-xs font-medium opacity-80">
-            <RotateCw size={14} aria-hidden="true" />
-            <span>Click or press Space to flip</span>
-          </div>
-        </button>
+            {/* Back Face */}
+            <div
+              style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
+              className="absolute inset-0 rounded-3xl bg-dark-panel text-white border-2 border-indigo-500/60 shadow-[0_24px_60px_-20px_rgba(79,70,229,0.45)] p-8 flex flex-col items-center justify-between text-center overflow-hidden"
+            >
+              <div className="bg-grid-dark opacity-40 absolute inset-0 pointer-events-none" />
+              <div className="relative z-10 w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-indigo-200">
+                <span>Meaning</span>
+                <span className="capitalize">{currentCard.status || "new"}</span>
+              </div>
 
-        {/* Audio & Nav Row */}
+              <div className="relative z-10 space-y-2">
+                <div className="font-display text-3xl sm:text-5xl font-extrabold text-white break-words">
+                  {currentCard.translation}
+                </div>
+                {currentCard.pronunciation && (
+                  <div className="text-sm font-mono text-emerald-300">
+                    /{currentCard.pronunciation}/
+                  </div>
+                )}
+              </div>
+
+              <div className="relative z-10 inline-flex items-center gap-1.5 text-xs font-medium text-indigo-200">
+                <RotateCw size={14} aria-hidden="true" />
+                <span>Rate how well you remembered below</span>
+              </div>
+            </div>
+          </motion.button>
+        </div>
+
+        {/* Navigation & Audio */}
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -271,11 +313,11 @@ function Flashcards() {
           </button>
         </div>
 
-        {/* SM-2 Rating Controls */}
-        <div className="card space-y-3">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-semibold text-slate-800">How well did you remember it?</span>
-            <span className="text-xs text-slate-500">
+        {/* SM-2 Rating Dock */}
+        <div className="card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="font-semibold text-slate-900">How well did you remember it?</span>
+            <span className="font-mono text-xs text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
               Reps: {currentCard.repetitions || 0} · Ease:{" "}
               {Number(currentCard.easeFactor || 2.5).toFixed(2)}
             </span>
@@ -286,33 +328,49 @@ function Flashcards() {
               type="button"
               disabled={submitting}
               onClick={() => submitSRS(1)}
-              className="py-3 px-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+              className="py-3.5 px-2 rounded-xl border-2 border-rose-200 bg-rose-50/80 hover:bg-rose-100 hover:border-rose-300 text-rose-800 text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
-              <div>Hard (1)</div>
-              <div className="text-xs font-normal">Retry in 1d</div>
+              <div>Hard</div>
+              <div className="text-xs font-medium text-rose-700 mt-0.5">Retry in 1d</div>
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => submitSRS(3)}
-              className="py-3 px-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+              className="py-3.5 px-2 rounded-xl border-2 border-amber-200 bg-amber-50/80 hover:bg-amber-100 hover:border-amber-300 text-amber-900 text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
-              <div>Good (2)</div>
-              <div className="text-xs font-normal">Normal step</div>
+              <div>Good</div>
+              <div className="text-xs font-medium text-amber-800 mt-0.5">Standard step</div>
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => submitSRS(5)}
-              className="py-3 px-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+              className="py-3.5 px-2 rounded-xl border-2 border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 hover:border-emerald-300 text-emerald-900 text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
-              <div>Easy (3)</div>
-              <div className="text-xs font-normal">Longer gap</div>
+              <div>Easy</div>
+              <div className="text-xs font-medium text-emerald-800 mt-0.5">Longer gap</div>
             </button>
           </div>
-          <p className="text-xs text-slate-500 text-center">
-            Keyboard shortcuts: Space to flip · 1 Hard · 2 Good · 3 Easy · Arrow keys to move
-          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd-chip">Space</kbd> Flip
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd-chip">1</kbd> Hard
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd-chip">2</kbd> Good
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd-chip">3</kbd> Easy
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="kbd-chip">←</kbd>
+              <kbd className="kbd-chip">→</kbd> Navigate
+            </span>
+          </div>
         </div>
       </div>
     </div>

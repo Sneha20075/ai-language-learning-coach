@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, XCircle, ArrowRight, RefreshCw, Trophy } from "lucide-react";
+import { motion } from "framer-motion";
+import { CheckCircle2, XCircle, ArrowRight, RefreshCw, Trophy, Sparkles } from "lucide-react";
 import { toast } from "react-toastify";
 import { api, getApiError } from "../utils/api";
 import { useAuth } from "../context/AuthContext";
@@ -81,7 +82,6 @@ function Quiz() {
       return;
     }
 
-    // Submit quiz to backend so real score, XP, and streak are persisted
     setSubmitting(true);
     try {
       const res = await api.post("/api/features/quiz/submit", {
@@ -133,25 +133,33 @@ function Quiz() {
   if (result) {
     return (
       <div className="page-shell flex items-center justify-center">
-        <div className="card max-w-lg w-full text-center space-y-6 p-8">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <Trophy size={30} aria-hidden="true" />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="card max-w-lg w-full text-center space-y-6 p-8 sm:p-10"
+        >
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
+            <Trophy size={32} aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-slate-900">Quiz complete</h1>
+            <h1 className="font-display text-3xl font-extrabold text-slate-900">Quiz complete</h1>
             <p className="text-sm text-slate-600">{quiz.title}</p>
           </div>
-          <div className="text-5xl font-bold text-indigo-700">{result.percentage}%</div>
+          <div className="font-display text-6xl font-extrabold text-indigo-600">
+            {result.percentage}%
+          </div>
           <div className="grid grid-cols-2 gap-3 text-sm">
-            <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
               <div className="text-slate-500">Score</div>
-              <div className="text-lg font-bold text-slate-900">
+              <div className="font-display text-xl font-bold text-slate-900 mt-0.5">
                 {result.score} / {result.total}
               </div>
             </div>
-            <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-200">
+            <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-200">
               <div className="text-emerald-700">XP Earned</div>
-              <div className="text-lg font-bold text-emerald-800">+{result.xpEarned}</div>
+              <div className="font-display text-xl font-bold text-emerald-800 mt-0.5">
+                +{result.xpEarned}
+              </div>
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
@@ -165,9 +173,10 @@ function Quiz() {
               className="btn-primary"
             >
               View progress
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
@@ -179,10 +188,15 @@ function Quiz() {
     <div className="page-shell">
       <div className="page-container max-w-2xl space-y-6">
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-slate-900">{quiz.title}</h1>
+          <div className="space-y-1.5">
+            <span className="badge-primary">
+              <Sparkles size={13} aria-hidden="true" />
+              {quiz.level} Assessment
+            </span>
+            <h1 className="font-display text-3xl font-bold text-slate-900">{quiz.title}</h1>
             <p className="text-sm text-slate-600">
-              Question {currentQIndex + 1} of {quiz.questions.length}
+              Question <strong className="font-mono text-slate-900">{currentQIndex + 1}</strong> of{" "}
+              <strong className="font-mono text-slate-900">{quiz.questions.length}</strong>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -205,39 +219,46 @@ function Quiz() {
           </div>
         </header>
 
-        {/* Progress Bar */}
         <div
-          className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"
+          className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"
           role="progressbar"
           aria-valuenow={progressPct}
           aria-valuemin={0}
           aria-valuemax={100}
         >
           <div
-            className="h-full bg-indigo-600 rounded-full transition-all duration-300"
+            className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 rounded-full transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
-        {/* Question Card */}
-        <div className="card space-y-6">
-          <h2 className="text-xl font-bold text-slate-900 leading-snug">
+        <motion.div
+          key={currentQIndex}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="card p-6 sm:p-8 space-y-6"
+        >
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 leading-snug">
             {currentQ.questionText}
           </h2>
 
           <div className="space-y-3">
-            {currentQ.options.map((opt) => {
+            {currentQ.options.map((opt, optIdx) => {
               const isCorrect = opt === currentQ.correctAnswer;
               const isChosen = opt === selectedOption;
-              let style = "bg-white border-slate-300 text-slate-800 hover:bg-slate-50";
+              let style =
+                "bg-white border-slate-200 text-slate-800 hover:bg-slate-50 hover:border-indigo-300";
+              let badgeStyle = "bg-slate-100 text-slate-600";
               let Icon = null;
 
               if (isAnswered) {
                 if (isCorrect) {
-                  style = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold";
+                  style = "bg-emerald-50 border-emerald-500 text-emerald-950 font-semibold";
+                  badgeStyle = "bg-emerald-600 text-white";
                   Icon = <CheckCircle2 size={20} className="text-emerald-600 shrink-0" aria-hidden="true" />;
                 } else if (isChosen) {
-                  style = "bg-rose-50 border-rose-500 text-rose-900 font-semibold";
+                  style = "bg-rose-50 border-rose-500 text-rose-950 font-semibold";
+                  badgeStyle = "bg-rose-600 text-white";
                   Icon = <XCircle size={20} className="text-rose-600 shrink-0" aria-hidden="true" />;
                 } else {
                   style = "bg-slate-50 border-slate-200 text-slate-500";
@@ -250,9 +271,16 @@ function Quiz() {
                   type="button"
                   disabled={isAnswered}
                   onClick={() => handleSelect(opt)}
-                  className={`w-full text-left px-4 py-3.5 rounded-xl border text-sm flex items-center justify-between gap-3 transition cursor-pointer disabled:cursor-default ${style}`}
+                  className={`w-full text-left px-4 py-3.5 rounded-2xl border-2 text-sm sm:text-base flex items-center justify-between gap-3 transition cursor-pointer disabled:cursor-default ${style}`}
                 >
-                  <span>{opt}</span>
+                  <span className="flex items-center gap-3">
+                    <span
+                      className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${badgeStyle}`}
+                    >
+                      {String.fromCharCode(65 + optIdx)}
+                    </span>
+                    <span>{opt}</span>
+                  </span>
                   {Icon}
                 </button>
               );
@@ -260,8 +288,9 @@ function Quiz() {
           </div>
 
           {isAnswered && currentQ.explanation && (
-            <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-sm text-slate-800">
-              <strong className="text-indigo-800">Explanation:</strong> {currentQ.explanation}
+            <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200/80 text-sm text-slate-800 leading-relaxed">
+              <strong className="text-indigo-800">Explanation: </strong>
+              {currentQ.explanation}
             </div>
           )}
 
@@ -271,7 +300,7 @@ function Quiz() {
                 type="button"
                 disabled={submitting}
                 onClick={handleNext}
-                className="btn-primary"
+                className="btn-primary px-6 py-3"
               >
                 {submitting
                   ? "Saving..."
@@ -282,7 +311,7 @@ function Quiz() {
               </button>
             </div>
           )}
-        </div>
+        </motion.div>
       </div>
     </div>
   );
