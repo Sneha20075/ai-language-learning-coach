@@ -134,7 +134,7 @@ const reviewFlashcard = async (req, res) => {
         },
         $inc: { reviewCount: 1 },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const vocabScore = Math.round((numericQuality / 5) * 100);
@@ -516,7 +516,7 @@ const completeLesson = async (req, res) => {
     await UserLessonProgress.findOneAndUpdate(
       { user: userId, lesson: lessonId },
       { completed: true, completedAt: new Date(), score: boundedScore },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const xpEarned = existing?.completed ? 0 : 20;

@@ -43,7 +43,7 @@ MongoDB (Mongoose ODM)
 2. Frontend `POST /api/ai/chat` ko `prompt`, `imageBase64`, **real `imageMimeType`**, `language`, `personality`, `mode` aur **last 10 messages** `history` ke saath Bearer JWT header me bhejta hai.
 3. `verifyToken` middleware JWT check karta hai aur `aiLimiter` rate limit apply karta hai.
 4. `aiController.js` user profile aur `Progress` (recent 3 mistakes) MongoDB se fetch karta hai.
-5. `geminiService.js` `@google/genai` SDK aur `process.env.GEMINI_MODEL` (`gemini-3.8-flash`) se **strict JSON** output maangta hai.
+5. `geminiService.js` `@google/genai` SDK aur `process.env.GEMINI_MODEL` (`gemini-3.1-flash-lite`) se **strict JSON** output maangta hai.
 6. Response parse karke `recordLearningActivity()` **single source of truth** `Progress` doc update karta hai: XP (+10), IST streak, skill rolling average, aur agar `hasCorrection: true` ho to mistake log. Fir `User` me XP/streak mirror karta hai leaderboard ke liye.
 7. Frontend structured reply, correction card, natural phrasing, tip, scores aur retryable error state render karta hai.
 
@@ -88,7 +88,7 @@ MongoDB (Mongoose ODM)
 1. **Aapne kaunsa stack use kiya hai?**  
    React 19 + Vite + Tailwind v4 frontend, Express 5 + Mongoose (MongoDB) backend, JWT auth, aur Google Gemini API (`@google/genai`).
 2. **Retired Gemini model ka issue kaise fix kiya?**  
-   Purana `@google/generative-ai` SDK hata kar `@google/genai` pe migrate kiya aur ek shared `geminiService.js` banaya jo `GEMINI_MODEL` env variable (`gemini-3.8-flash`) read karta hai.
+   Purana `@google/generative-ai` SDK hata kar `@google/genai` pe migrate kiya aur ek shared `geminiService.js` banaya jo `GEMINI_MODEL` env variable (`gemini-3.1-flash-lite`) read karta hai.
 3. **AI se plain text ki jagah JSON kyu maanga?**  
    Emoji regex parsing fragile hoti hai. `responseMimeType: 'application/json'` ke saath structured fields (`reply`, `correction`, `explanation`, `scores`) reliably parse aur save hote hain.
 4. **Chat me roleplay memory kaise kaam karti hai?**  

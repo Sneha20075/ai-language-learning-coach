@@ -1,6 +1,7 @@
 const { GoogleGenAI } = require('@google/genai');
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
 const REQUEST_TIMEOUT_MS = 20000;
 
 let cachedClient = null;
@@ -8,6 +9,12 @@ let cachedKey = null;
 
 function getModelName() {
   return (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+}
+
+function getCandidateModels(preferredModel) {
+  const primary = (preferredModel || getModelName()).trim();
+  const list = [primary, ...DEFAULT_FALLBACK_MODELS];
+  return [...new Set(list.filter(Boolean))];
 }
 
 function isGeminiConfigured() {
@@ -64,10 +71,22 @@ async function withTimeout(promise, ms = REQUEST_TIMEOUT_MS) {
   }
 }
 
+function isTransientError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.status === 503 ||
+    msg.includes('503') ||
+    msg.includes('unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('timed out')
+  );
+}
+
 /**
  * Generates a structured JSON response from Gemini using @google/genai.
+ * Retries with real fallback Gemini Flash models only on transient 503/timeout errors.
  */
-async function generateJSON({ contents, systemInstruction, model = getModelName() }) {
+async function generateJSON({ contents, systemInstruction, model }) {
   const ai = getClient();
   const config = {
     responseMimeType: 'application/json',
@@ -76,33 +95,50 @@ async function generateJSON({ contents, systemInstruction, model = getModelName(
     config.systemInstruction = systemInstruction;
   }
 
-  const response = await withTimeout(
-    ai.models.generateContent({
-      model,
-      contents,
-      config,
-    })
-  );
+  const candidates = model ? [model] : getCandidateModels();
+  let lastError;
 
-  const text = response && typeof response.text === 'string' ? response.text : '';
-  if (!text.trim()) {
-    throw new Error('AI returned an empty response.');
+  for (const candidate of candidates) {
+    try {
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: candidate,
+          contents,
+          config,
+        })
+      );
+
+      const text = response && typeof response.text === 'string' ? response.text : '';
+      if (!text.trim()) {
+        throw new Error('AI returned an empty response.');
+      }
+      return parseJsonSafe(text);
+    } catch (err) {
+      lastError = err;
+      if (!isTransientError(err)) {
+        throw err;
+      }
+    }
   }
-  return parseJsonSafe(text);
+
+  throw lastError;
 }
 
 /**
  * Formats a Gemini API error into a safe, user-facing message (never leaks keys).
  */
 function formatGeminiError(err) {
-  const msg = String(err?.message || '');
-  if (msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('rate')) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('429') || msg.includes('quota') || msg.includes('rate')) {
     return { status: 429, message: 'AI quota limit reached. Please wait a moment and try again.' };
   }
-  if (msg.toLowerCase().includes('not configured') || msg.toLowerCase().includes('api key')) {
+  if (msg.includes('not configured') || msg.includes('api key')) {
     return { status: 503, message: 'AI service is not configured. Add a valid GEMINI_API_KEY in backend/.env.' };
   }
-  if (msg.toLowerCase().includes('timed out')) {
+  if (msg.includes('503') || msg.includes('unavailable') || msg.includes('high demand')) {
+    return { status: 503, message: 'Gemini AI is temporarily busy. Please try again in a moment.' };
+  }
+  if (msg.includes('timed out')) {
     return { status: 504, message: 'AI service timed out. Please retry.' };
   }
   return { status: 502, message: 'AI service is temporarily unavailable. Please try again.' };
