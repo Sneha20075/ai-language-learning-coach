@@ -1,6 +1,5 @@
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { MessageSquare, X, Sparkles, Bot, Zap } from "lucide-react";
+import { useState } from "react";
+import { MessageSquare, X, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 const FloatingAI = () => {
@@ -8,50 +7,53 @@ const FloatingAI = () => {
   const navigate = useNavigate();
 
   return (
-    <div className="fixed bottom-10 right-10 z-[2000]">
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.5, y: 50 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.5, y: 50 }}
-            className="absolute bottom-24 right-0 w-80 glass-card !p-8 !rounded-[2.5rem] shadow-[0_40px_100px_-20px_rgba(38,29,34,0.4)] border-sakura/20 bg-white"
-          >
-            <div className="flex items-center gap-4 mb-8">
-                <div className="w-12 h-12 rounded-2xl bg-ink text-sakura flex items-center justify-center shadow-2xl">
-                    <Bot size={24} strokeWidth={2.5} />
-                </div>
-                <div>
-                    <h4 className="text-sm font-black text-ink uppercase tracking-widest leading-none">Neural Support</h4>
-                    <span className="text-[10px] text-sakura font-black uppercase tracking-widest">Active Assistant</span>
-                </div>
-            </div>
-            
-            <p className="text-sm font-bold text-ink/40 mb-8 leading-tight">
-                Quick Access to the Neural Engine. I can facilitate dialect conversion or logical audits.
-            </p>
-
-            <button 
-                onClick={() => {
-                    navigate("/ai-coach");
-                    setIsOpen(false);
-                }}
-                className="btn-premium w-full !py-4 text-xs"
+    <div className="fixed bottom-5 right-5 z-40">
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-label="Quick AI Coach shortcut"
+          className="absolute bottom-16 right-0 w-72 card shadow-xl border border-slate-200 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">AI Language Coach</h2>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              aria-label="Close coach preview"
             >
-                Enter Simulation <Zap size={14} fill="currentColor" />
+              <X size={16} aria-hidden="true" />
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+          <p className="text-sm text-slate-600">
+            Practice conversations, get grammar corrections, or describe photos with instant feedback.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              navigate("/ai-coach");
+            }}
+            className="btn-primary w-full"
+          >
+            Open AI Coach
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
-      <motion.button
-        whileHover={{ scale: 1.1, rotate: 5 }}
-        whileTap={{ scale: 0.9 }}
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-20 h-20 rounded-[2rem] flex items-center justify-center shadow-2xl transition-all duration-500 ${isOpen ? 'bg-sakura text-white' : 'bg-ink text-sakura shadow-ink/30'}`}
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="w-13 h-13 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg flex items-center justify-center transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+        aria-label={isOpen ? "Close AI Coach button" : "Open AI Coach shortcut"}
       >
-        {isOpen ? <X size={32} strokeWidth={3} /> : <Sparkles size={32} strokeWidth={2.5} fill="currentColor" />}
-      </motion.button>
+        {isOpen ? (
+          <X size={22} aria-hidden="true" />
+        ) : (
+          <MessageSquare size={22} aria-hidden="true" />
+        )}
+      </button>
     </div>
   );
 };
