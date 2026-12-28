@@ -2,7 +2,7 @@ const { GoogleGenAI } = require('@google/genai');
 
 const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 const DEFAULT_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 25000;
 
 let cachedClient = null;
 let cachedKey = null;
@@ -71,20 +71,33 @@ async function withTimeout(promise, ms = REQUEST_TIMEOUT_MS) {
   }
 }
 
-function isTransientError(err) {
+function isRetryableError(err) {
   const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('not configured') || msg.includes('api key not valid') || err?.status === 401 || err?.status === 403) {
+    return false;
+  }
   return (
     err?.status === 503 ||
+    err?.status === 500 ||
+    err?.status === 502 ||
+    err?.status === 504 ||
+    err?.status === 429 ||
     msg.includes('503') ||
+    msg.includes('500') ||
+    msg.includes('429') ||
     msg.includes('unavailable') ||
     msg.includes('high demand') ||
-    msg.includes('timed out')
+    msg.includes('timed out') ||
+    msg.includes('invalid json') ||
+    msg.includes('empty response') ||
+    msg.includes('fetch failed') ||
+    msg.includes('network')
   );
 }
 
 /**
  * Generates a structured JSON response from Gemini using @google/genai.
- * Retries with real fallback Gemini Flash models only on transient 503/timeout errors.
+ * Retries with real fallback Gemini Flash models on transient errors, empty output, or bad JSON.
  */
 async function generateJSON({ contents, systemInstruction, model }) {
   const ai = getClient();
@@ -115,7 +128,9 @@ async function generateJSON({ contents, systemInstruction, model }) {
       return parseJsonSafe(text);
     } catch (err) {
       lastError = err;
-      if (!isTransientError(err)) {
+      // Safe diagnostic log: never prints API keys or user prompts
+      console.error(`[Gemini] model=${candidate} failed status=${err?.status || 'n/a'} reason=${String(err?.message || err).slice(0, 140)}`);
+      if (!isRetryableError(err)) {
         throw err;
       }
     }

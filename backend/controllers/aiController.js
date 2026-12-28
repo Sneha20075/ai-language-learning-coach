@@ -21,13 +21,18 @@ const MODE_INSTRUCTIONS = {
 
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) return [];
-  return history
+  const mapped = history
     .filter((item) => item && typeof item.text === 'string' && (item.sender === 'user' || item.sender === 'ai'))
     .slice(-10)
     .map((item) => ({
       role: item.sender === 'ai' ? 'model' : 'user',
       parts: [{ text: item.text.slice(0, 1200) }],
     }));
+  // Gemini expects multi-turn history to start with a 'user' turn
+  while (mapped.length > 0 && mapped[0].role === 'model') {
+    mapped.shift();
+  }
+  return mapped;
 }
 
 function clampScore(value, fallback = 0) {
