@@ -1,97 +1,129 @@
 import { useState } from "react";
-import axios from "axios";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
-import { motion } from "framer-motion";
-import { Mail, Lock, ShieldCheck, ArrowRight, Cpu, Fingerprint } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2, Languages } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { getApiError } from "../utils/api";
 
 function Login() {
-  const [email, setEmail]       = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading]   = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.from || "/progress";
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    setError("");
     setLoading(true);
     try {
-      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/auth/login`, { email, password });
-      if (res.data.success) {
-        localStorage.setItem("userInfo", JSON.stringify(res.data.data));
-        toast.success("Identity Verified");
-        navigate("/");
-      }
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Verification Failed");
+      await login(email.trim(), password);
+      toast.success("Logged in successfully.");
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      const msg = getApiError(err, "Invalid email or password.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-washi flex items-center justify-center p-6 pt-32">
-      <div className="absolute top-0 right-0 w-full h-full bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-5 pointer-events-none"></div>
-      
-      <motion.div 
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-lg glass-card !p-12 relative z-10"
-      >
-        <div className="text-center mb-12">
-            <div className="w-16 h-16 rounded-2xl bg-ink text-sakura flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-ink/20">
-                <Fingerprint size={32} strokeWidth={2} />
-            </div>
-            <h1 className="text-4xl font-black text-ink tracking-tighter mb-4">Initialize Access.</h1>
-            <p className="text-[10px] font-black text-ink/40 uppercase tracking-[0.2em]">Secure Authentication Gateway</p>
+    <div className="page-shell flex items-center justify-center">
+      <div className="w-full max-w-md card p-7 sm:p-8 space-y-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center mx-auto">
+            <Languages size={24} aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900">Log in</h1>
+          <p className="text-sm text-slate-600">
+            Welcome back. Enter your email and password to continue.
+          </p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-8">
-          <div className="space-y-3">
-            <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Cognitive Identity (Email)</label>
-            <div className="relative group">
-                <Mail className="absolute left-5 top-1/2 -translate-y-1/2 text-ink/20 group-focus-within:text-sakura transition-colors" size={20} />
-                <input
-                    type="email"
-                    required
-                    className="w-full bg-white/50 border-2 border-ink/5 p-5 pl-14 rounded-2xl focus:border-sakura focus:bg-white outline-none text-sm font-bold transition-all placeholder:text-ink/20"
-                    placeholder="name@neural.net"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                />
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div>
+            <label htmlFor="login-email" className="label-text">
+              Email
+            </label>
+            <div className="relative">
+              <Mail
+                size={18}
+                className="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="login-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="input-field pl-10"
+              />
             </div>
           </div>
 
-          <div className="space-y-3">
-            <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Access Cipher (Password)</label>
-            <div className="relative group">
-                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-ink/20 group-focus-within:text-sakura transition-colors" size={20} />
-                <input
-                    type="password"
-                    required
-                    className="w-full bg-white/50 border-2 border-ink/5 p-5 pl-14 rounded-2xl focus:border-sakura focus:bg-white outline-none text-sm font-bold transition-all placeholder:text-ink/20"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                />
+          <div>
+            <label htmlFor="login-password" className="label-text">
+              Password
+            </label>
+            <div className="relative">
+              <Lock
+                size={18}
+                className="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="login-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="input-field pl-10"
+              />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-premium w-full justify-center py-5 text-lg mt-4"
-          >
-            {loading ? "Verifying..." : "Initialize Dashboard"}
-            {!loading && <ArrowRight size={22} />}
+          {error && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            {loading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                Logging in...
+              </>
+            ) : (
+              <>
+                Log in
+                <ArrowRight size={16} aria-hidden="true" />
+              </>
+            )}
           </button>
         </form>
 
-        <div className="mt-12 pt-10 border-t border-ink/5 text-center">
-            <p className="text-sm font-bold text-ink/40">
-                New Identity? <Link to="/signup" className="text-sakura hover:underline ml-2 font-black uppercase tracking-widest text-[10px]">Create Profile</Link>
-            </p>
-        </div>
-      </motion.div>
+        <p className="text-center text-sm text-slate-600 pt-2 border-t border-slate-200">
+          Don't have an account?{" "}
+          <Link to="/signup" className="text-indigo-600 font-semibold hover:underline">
+            Get started
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

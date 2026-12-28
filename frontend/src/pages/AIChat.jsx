@@ -1,347 +1,521 @@
-import React, { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { useState, useEffect, useRef } from "react";
+import { Send, ImagePlus, X, Mic, MicOff, Volume2, RotateCcw, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
-import ReactMarkdown from "react-markdown";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-    Send, 
-    Sparkles, 
-    ImagePlus,
-    X,
-    Cpu,
-    BrainCircuit,
-    MessageSquare,
-    Smile,
-    ShieldCheck,
-    BarChart3,
-    Zap,
-    Languages,
-    Fingerprint,
-    Bot
-} from "lucide-react";
+import { api, getApiError } from "../utils/api";
+import { useAuth } from "../context/AuthContext";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 
-const AIChat = () => {
-  const navigate = useNavigate();
-  const [messages, setMessages] = useState([
-    {
-      text: "### 👋 Initializing Neural Coach.\nI am your elite AI language intelligence coach. I can facilitate grammar precision, natural phrasing, and immersive practice in **any language**.\n\nProvide input in your target dialect to begin simulation.",
-      sender: "ai",
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
+const PERSONALITIES = ["Friendly Buddy", "Strict Teacher", "Cyberpunk Mentor"];
+const MODES = [
+  "Casual Conversation",
+  "Interview Roleplay",
+  "Travel Scenario",
+  "Grammar Audit",
+];
+
+const SUGGESTIONS = [
+  "Check my sentence: I goes to school yesterday.",
+  "Teach me how to order coffee politely.",
+  "Start a short interview practice.",
+  "Give me 3 useful daily phrases.",
+];
+
+const INITIAL_MESSAGE = {
+  sender: "ai",
+  text: "Hi! Write a message in your target language, ask a grammar question, or attach an image. I will reply, correct any mistakes, and explain why.",
+  time: "",
+};
+
+function AIChat() {
+  const { targetLanguage, syncStats } = useAuth();
+  const [messages, setMessages] = useState([INITIAL_MESSAGE]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [imagePreview, setImagePreview] = useState(null);
+  const [errorBanner, setErrorBanner] = useState("");
+  const [imageData, setImageData] = useState(null); // { preview, base64, mimeType }
   const [isRecording, setIsRecording] = useState(false);
   const [personality, setPersonality] = useState("Friendly Buddy");
   const [mode, setMode] = useState("Casual Conversation");
+  const [lastPayload, setLastPayload] = useState(null);
+
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
-
-  const suggestions = [
-    "Audit my grammar: 'I goes to school'",
-    "Neural Translate: 'Nice to meet you' in Spanish",
-    "Simulation: I'm at a French restaurant",
-    "Daily idiom protocol: Japanese",
-  ];
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
-  // Speech Recognition Setup
   useEffect(() => {
-    if (window.webkitSpeechRecognition || window.SpeechRecognition) {
-      const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.continuous = false;
-      recognitionRef.current.interimResults = false;
-      recognitionRef.current.lang = 'en-US'; // Default, will adjust if needed
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return undefined;
 
-      recognitionRef.current.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        setInput(transcript);
-        setIsRecording(false);
-        handleSend(null, transcript);
-      };
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = "en-US";
 
-      recognitionRef.current.onerror = (event) => {
-        console.error("Speech Recognition Error:", event.error);
-        setIsRecording(false);
-        toast.error("Voice simulation interrupted.");
-      };
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+      setIsRecording(false);
+    };
+    recognition.onerror = () => {
+      setIsRecording(false);
+      toast.error("Voice input was interrupted.");
+    };
+    recognition.onend = () => setIsRecording(false);
 
-      recognitionRef.current.onend = () => setIsRecording(false);
-    }
+    recognitionRef.current = recognition;
+    return () => {
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore stop errors on unmount
+      }
+    };
   }, []);
 
   const toggleRecording = () => {
+    if (!recognitionRef.current) {
+      toast.info("Voice input is not supported in this browser.");
+      return;
+    }
     if (isRecording) {
-      recognitionRef.current?.stop();
+      recognitionRef.current.stop();
     } else {
       setIsRecording(true);
-      recognitionRef.current?.start();
+      recognitionRef.current.start();
     }
   };
 
   const speak = (text) => {
-    if ('speechSynthesis' in window) {
-      // Clean markdown for better speech
-      const cleanText = text.replace(/[#*`_]/g, '').replace(/---METRICS---[\s\S]*/, '');
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.rate = 0.9;
-      utterance.pitch = 1.1;
+    if ("speechSynthesis" in window && text) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.95;
       window.speechSynthesis.speak(utterance);
     }
   };
 
-  const handleImage = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setImagePreview(reader.result);
-      reader.readAsDataURL(file);
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error("Please select a JPEG, PNG, WebP, or GIF image.");
+      return;
     }
+    if (file.size > 4 * 1024 * 1024) {
+      toast.error("Image must be smaller than 4MB.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || "");
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      setImageData({
+        preview: result,
+        base64,
+        mimeType: file.type, // Preserve the REAL MIME type
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
-  const handleSend = async (e, customInput) => {
-    if (e) e.preventDefault();
-    const messageText = customInput || input;
-    if (!messageText.trim() && !imagePreview) return;
-
-    const userMsg = {
-      text: messageText,
-      sender: "user",
-      image: imagePreview,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setInput("");
-    setImagePreview(null);
+  const sendRequest = async ({ promptText, attachedImage, historySnapshot }) => {
     setLoading(true);
+    setErrorBanner("");
+    setLastPayload({ promptText, attachedImage, historySnapshot });
 
     try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      if (!userInfoStr) {
-        toast.error("Identity Verification Required.");
-        navigate("/login");
-        return;
-      }
-      const userInfo = JSON.parse(userInfoStr);
-      
-      const res = await axios.post(
-        `${import.meta.env.VITE_BACKEND_URL}/api/ai/chat`,
-        {
-          prompt: messageText,
-          imageBase64: imagePreview ? imagePreview.split(",")[1] : null,
-          language: localStorage.getItem("targetLanguage") || "English",
-          personality,
-          mode
-        },
-        { headers: { Authorization: `Bearer ${userInfo.token}` } }
-      );
+      const res = await api.post("/api/ai/chat", {
+        prompt: promptText,
+        imageBase64: attachedImage?.base64 || null,
+        imageMimeType: attachedImage?.mimeType || null,
+        language: targetLanguage,
+        personality,
+        mode,
+        history: historySnapshot.slice(-10).map((m) => ({
+          sender: m.sender,
+          text: m.text,
+        })),
+      });
 
-      if (res.data.success) {
-        setMessages(prev => [...prev, {
-          text: res.data.data,
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        const aiMessage = {
           sender: "ai",
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }]);
-        speak(res.data.data);
+          text: d.reply,
+          hasCorrection: d.hasCorrection,
+          correction: d.correction,
+          explanation: d.explanation,
+          naturalPhrasing: d.naturalPhrasing,
+          suggestions: d.suggestions || [],
+          dailyTip: d.dailyTip,
+          scores: d.scores,
+          time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        };
+        setMessages((prev) => [...prev, aiMessage]);
+        setLastPayload(null);
+
+        if (typeof d.totalXP === "number") {
+          syncStats({ totalXP: d.totalXP, streak: d.currentStreak });
+        }
       }
-    } catch (error) {
-      console.error("[AIChat] Neural Link Error:", error);
-      toast.error("Neural engine momentarily unreachable.");
+    } catch (err) {
+      const msg = getApiError(err, "AI coach could not respond. Please retry.");
+      setErrorBanner(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSubmit = async (e, overrideText) => {
+    if (e) e.preventDefault();
+    const promptText = (overrideText ?? input).trim();
+    if ((!promptText && !imageData) || loading) return;
+
+    const historySnapshot = messages;
+    const attachedImage = imageData;
+
+    const userMessage = {
+      sender: "user",
+      text: promptText || "(Sent an image)",
+      image: attachedImage?.preview || null,
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setInput("");
+    setImageData(null);
+
+    await sendRequest({ promptText, attachedImage, historySnapshot });
+  };
+
+  const handleReset = () => {
+    setMessages([INITIAL_MESSAGE]);
+    setErrorBanner("");
+    setLastPayload(null);
+  };
+
   return (
-    <div className="min-h-screen bg-washi flex flex-col pt-32">
-      
-      {/* HEADER */}
-      <header className="fixed top-24 left-0 w-full z-40">
-        <div className="container-premium">
-            <div className="glass-card !py-4 !px-8 !rounded-2xl flex items-center justify-between shadow-2xl shadow-ink/5 border-ink/5">
-                <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-ink text-sakura flex items-center justify-center shadow-lg">
-                        <Bot size={20} strokeWidth={2.5} />
-                    </div>
-                    <div>
-                        <h1 className="text-sm font-black text-ink uppercase tracking-widest">Neural Coach v3.0</h1>
-                        <div className="flex items-center gap-2 mt-0.5">
-                            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
-                            <span className="text-[10px] text-ink/40 font-black uppercase tracking-widest">{personality} Protocol</span>
-                        </div>
-                    </div>
-                </div>
-                
-                <div className="hidden md:flex items-center gap-4">
-                    <select 
-                      value={personality} 
-                      onChange={(e) => setPersonality(e.target.value)}
-                      className="bg-ink/5 text-ink text-[10px] font-black uppercase tracking-widest border-none rounded-lg px-4 py-2 outline-none"
-                    >
-                      <option>Friendly Buddy</option>
-                      <option>Strict Teacher</option>
-                      <option>Cyberpunk Mentor</option>
-                    </select>
-                    <select 
-                      value={mode} 
-                      onChange={(e) => setMode(e.target.value)}
-                      className="bg-sakura/10 text-sakura text-[10px] font-black uppercase tracking-widest border-none rounded-lg px-4 py-2 outline-none"
-                    >
-                      <option>Casual Conversation</option>
-                      <option>Interview Roleplay</option>
-                      <option>Travel Scenario</option>
-                      <option>Grammar Audit</option>
-                    </select>
-                </div>
+    <div className="flex flex-col h-[calc(100dvh-4rem)] bg-slate-50">
+      {/* Sticky sub-toolbar — stays inside flex flow so it never overlaps messages */}
+      <div className="shrink-0 bg-white border-b border-slate-200 px-4 sm:px-6 py-3">
+        <div className="max-w-4xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                AI Coach
+              </h1>
+              <p className="text-xs text-slate-500">
+                Remembers last 10 messages · {personality}
+              </p>
             </div>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="md:hidden btn-secondary !py-1.5 !px-3 !text-xs"
+              aria-label="Reset conversation"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              Reset
+            </button>
+          </div>
 
-      {/* MESSAGES */}
-      <main className="flex-1 container-premium pt-24 pb-48 flex flex-col gap-12 overflow-y-auto scroll-hide">
-          <AnimatePresence mode="popLayout">
-              {messages.map((msg, idx) => (
-                  <motion.div 
-                      key={idx}
-                      initial={{ opacity: 0, y: 30, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ type: "spring", stiffness: 200, damping: 25 }}
-                      className={`flex flex-col ${msg.sender === "user" ? "items-end" : "items-start"}`}
-                  >
-                      <div className={`max-w-[85%] md:max-w-[70%] glass-card !rounded-[2.5rem] ${msg.sender === "user" ? "!bg-ink !text-white shadow-ink/20" : "!bg-white shadow-ink/5"}`}>
-                          {msg.sender === "ai" && (
-                              <div className="mb-6 flex items-center justify-between">
-                                  <div className="flex items-center gap-3 text-sakura font-black text-[10px] uppercase tracking-[0.2em] opacity-60">
-                                      <Sparkles size={14} strokeWidth={3} /> Intelligence Audit
-                                  </div>
-                                  <button onClick={() => speak(msg.text)} className="text-ink/20 hover:text-sakura transition-colors">
-                                      <Zap size={14} fill="currentColor" />
-                                  </button>
-                              </div>
-                          )}
-                          
-                          {msg.image && (
-                              <motion.img 
-                                  initial={{ opacity: 0 }}
-                                  animate={{ opacity: 1 }}
-                                  src={msg.image} 
-                                  className="max-w-full rounded-[1.5rem] mb-6 border-4 border-ink/5"
-                                  alt="Neural context"
-                              />
-                          )}
-
-                          <div className={`prose prose-slate max-w-none ${msg.sender === "user" ? "prose-invert font-black text-xl tracking-tight leading-none" : "text-lg font-bold text-ink/70"}`}>
-                              <ReactMarkdown>{msg.text}</ReactMarkdown>
-                          </div>
-                      </div>
-                      
-                      <div className="mt-4 px-6 flex items-center gap-3 text-[10px] font-black text-ink/20 uppercase tracking-widest">
-                          {msg.sender === "user" ? "Identity Verified" : "Neural Link"} • {msg.time}
-                      </div>
-                  </motion.div>
+          {/* Mobile-friendly controls */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+            <label htmlFor="chat-personality" className="sr-only">
+              Coach personality
+            </label>
+            <select
+              id="chat-personality"
+              value={personality}
+              onChange={(e) => setPersonality(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            >
+              {PERSONALITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
               ))}
-          </AnimatePresence>
+            </select>
+
+            <label htmlFor="chat-mode" className="sr-only">
+              Practice mode
+            </label>
+            <select
+              id="chat-mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            >
+              {MODES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+
+            <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
+              <LanguageSwitcher id="chat-language-switcher" className="flex-1 sm:flex-none" />
+              <button
+                type="button"
+                onClick={handleReset}
+                className="hidden md:inline-flex btn-secondary !py-2 !px-3"
+                aria-label="Reset conversation"
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Scrollable Messages Area */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+        <div className="max-w-4xl mx-auto space-y-4">
+          {messages.map((msg, idx) => {
+            const isAI = msg.sender === "ai";
+            return (
+              <div
+                key={idx}
+                className={`flex flex-col ${isAI ? "items-start" : "items-end"} gap-1`}
+              >
+                <span className="text-xs font-medium text-slate-500 px-1">
+                  {isAI ? "AI Coach" : "You"}
+                  {msg.time ? ` · ${msg.time}` : ""}
+                </span>
+
+                <div
+                  className={`max-w-[92%] sm:max-w-[80%] rounded-2xl px-4 py-3 space-y-3 text-sm leading-relaxed ${
+                    isAI
+                      ? "bg-white border border-slate-200 text-slate-900 shadow-sm"
+                      : "bg-indigo-600 text-white"
+                  }`}
+                >
+                  {msg.image && (
+                    <img
+                      src={msg.image}
+                      alt="Uploaded context"
+                      className="max-h-60 rounded-xl border border-black/10 object-contain"
+                    />
+                  )}
+
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                    {isAI && (
+                      <button
+                        type="button"
+                        onClick={() => speak(msg.text)}
+                        className="p-1 text-slate-500 hover:text-indigo-600 shrink-0 cursor-pointer"
+                        aria-label="Listen to coach reply"
+                      >
+                        <Volume2 size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Structured Correction */}
+                  {isAI && msg.hasCorrection && msg.correction && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
+                      <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                        Correction
+                      </div>
+                      <p className="font-semibold">{msg.correction}</p>
+                      {msg.explanation && <p className="text-amber-900">{msg.explanation}</p>}
+                    </div>
+                  )}
+
+                  {isAI && msg.naturalPhrasing && (
+                    <div className="text-xs sm:text-sm text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                      <span className="font-semibold text-slate-900">Natural phrasing: </span>
+                      {msg.naturalPhrasing}
+                    </div>
+                  )}
+
+                  {isAI && msg.dailyTip && (
+                    <div className="text-xs text-indigo-800 bg-indigo-50 p-2.5 rounded-lg border border-indigo-200">
+                      <span className="font-semibold">Tip: </span>
+                      {msg.dailyTip}
+                    </div>
+                  )}
+
+                  {isAI && msg.scores && (
+                    <div className="flex flex-wrap gap-2 pt-1 text-xs font-medium text-slate-600">
+                      <span className="px-2 py-0.5 rounded bg-slate-100">
+                        Grammar: {msg.scores.grammar}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100">
+                        Clarity: {msg.scores.clarity}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100">
+                        Fluency: {msg.scores.fluency}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {isAI && msg.suggestions?.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {msg.suggestions.map((s, sIdx) => (
+                      <button
+                        key={sIdx}
+                        type="button"
+                        onClick={() => handleSubmit(null, s)}
+                        className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-300 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 transition cursor-pointer"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
 
           {loading && (
-              <motion.div 
-                  initial={{ opacity: 0, x: -20 }} 
-                  animate={{ opacity: 1, x: 0 }} 
-                  className="flex items-center gap-4 p-8 glass-card !rounded-[2rem] w-fit"
-              >
-                  <div className="flex gap-2">
-                      <div className="w-2 h-2 bg-sakura rounded-full animate-bounce [animation-delay:-0.3s]"></div>
-                      <div className="w-2 h-2 bg-sakura rounded-full animate-bounce [animation-delay:-0.15s]"></div>
-                      <div className="w-2 h-2 bg-sakura rounded-full animate-bounce"></div>
-                  </div>
-                  <span className="text-[10px] font-black text-ink/30 uppercase tracking-[0.3em]">Auditing Wisdom...</span>
-              </motion.div>
+            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-sm text-slate-600">
+              <Loader2 size={16} className="animate-spin text-indigo-600" aria-hidden="true" />
+              <span>AI Coach is thinking...</span>
+            </div>
           )}
-          <div ref={chatEndRef} />
-      </main>
 
-      {/* INPUT */}
-      <footer className="fixed bottom-0 left-0 w-full p-8 z-50">
-          <div className="container-premium max-w-5xl">
-              
-              {isRecording && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 20 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  className="mb-6 flex justify-center"
+          {errorBanner && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-rose-800"
+            >
+              <span>{errorBanner}</span>
+              {lastPayload && (
+                <button
+                  type="button"
+                  onClick={() => sendRequest(lastPayload)}
+                  className="btn-secondary !py-1.5 !px-3 !text-xs shrink-0"
                 >
-                  <div className="voice-wave-container">
-                    {[...Array(8)].map((_, i) => <div key={i} className="voice-bar" />)}
-                    <span className="ml-4 text-[10px] font-black text-sakura uppercase tracking-[0.3em]">Listening...</span>
-                  </div>
-                </motion.div>
+                  Retry
+                </button>
               )}
+            </div>
+          )}
 
-              <div className="flex gap-3 mb-6 overflow-x-auto scroll-hide pb-2">
-                  {suggestions.map((s, i) => (
-                      <button 
-                        key={i} 
-                        onClick={() => handleSend(null, s)}
-                        className="pill-badge !bg-white !text-ink/60 border-ink/5 whitespace-nowrap hover:!border-sakura hover:!text-sakura transition-all duration-300"
-                      >
-                          {s}
-                      </button>
-                  ))}
+          <div ref={chatEndRef} />
+        </div>
+      </div>
+
+      {/* Composer Footer — stays in normal flex flow below messages */}
+      <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-6 py-3">
+        <div className="max-w-4xl mx-auto space-y-2.5">
+          {messages.length === 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => handleSubmit(null, s)}
+                  className="whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 font-medium transition cursor-pointer"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {imageData && (
+            <div className="flex items-center gap-3">
+              <div className="relative">
+                <img
+                  src={imageData.preview}
+                  alt="Attached preview"
+                  className="w-16 h-16 object-cover rounded-xl border border-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => setImageData(null)}
+                  aria-label="Remove attached image"
+                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
               </div>
+              <span className="text-xs text-slate-600">{imageData.mimeType}</span>
+            </div>
+          )}
 
-              <div className="glass-card !p-3 !rounded-[2.5rem] shadow-[0_30px_80px_-15px_rgba(38,29,34,0.2)] border-ink/5">
-                {imagePreview && (
-                    <div className="p-4 flex gap-4">
-                        <div className="relative group">
-                            <img src={imagePreview} className="w-24 h-24 object-cover rounded-2xl border-4 border-ink/5" alt="preview" />
-                            <button onClick={() => setImagePreview(null)} className="absolute -top-3 -right-3 bg-sakura text-white rounded-full p-1.5 shadow-xl hover:scale-110 transition-all">
-                                <X size={14} strokeWidth={3} />
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                <form onSubmit={handleSend} className="flex items-center gap-2">
-                    <label className="w-14 h-14 flex items-center justify-center text-ink/20 hover:text-sakura transition-colors cursor-pointer">
-                        <ImagePlus size={24} strokeWidth={2.5} />
-                        <input type="file" className="hidden" onChange={handleImage} accept="image/*" />
-                    </label>
-
-                    <button 
-                        type="button"
-                        onClick={toggleRecording}
-                        className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all duration-500 ${isRecording ? "bg-sakura text-white shadow-sakura/50 scale-110" : "text-ink/20 hover:text-sakura"}`}
-                    >
-                        <Fingerprint size={28} strokeWidth={2.5} className={isRecording ? "animate-pulse" : ""} />
-                    </button>
-                    
-                    <input 
-                        type="text" 
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        placeholder={isRecording ? "Listening to neural input..." : "Neural prompt..."}
-                        className="flex-1 bg-transparent border-none outline-none py-4 px-2 text-xl font-black text-ink placeholder:text-ink/10"
-                    />
-
-                    <button 
-                        type="submit" 
-                        disabled={loading || (!input.trim() && !imagePreview)}
-                        className="w-14 h-14 bg-ink text-sakura rounded-2xl flex items-center justify-center shadow-2xl shadow-ink/20 hover:bg-sakura hover:text-white transition-all duration-500 disabled:opacity-20"
-                    >
-                        <Send size={24} strokeWidth={2.5} />
-                    </button>
-                </form>
+          {isRecording && (
+            <div className="flex items-center gap-2 text-xs font-medium text-indigo-700">
+              <div className="voice-wave-container" aria-hidden="true">
+                {[...Array(5)].map((_, i) => (
+                  <div key={i} className="voice-bar" />
+                ))}
               </div>
-          </div>
-      </footer>
+              <span>Listening... speak now.</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            <label
+              className="w-10 h-10 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50 flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="Attach an image"
+            >
+              <ImagePlus size={18} aria-hidden="true" />
+              <input
+                type="file"
+                className="hidden"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleImageChange}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={toggleRecording}
+              aria-label={isRecording ? "Stop voice input" : "Start voice input"}
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition cursor-pointer ${
+                isRecording
+                  ? "bg-indigo-600 border-indigo-600 text-white"
+                  : "border-slate-300 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {isRecording ? (
+                <MicOff size={18} aria-hidden="true" />
+              ) : (
+                <Mic size={18} aria-hidden="true" />
+              )}
+            </button>
+
+            <label htmlFor="chat-message-input" className="sr-only">
+              Message
+            </label>
+            <input
+              id="chat-message-input"
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={`Type a message in ${targetLanguage}...`}
+              className="input-field flex-1"
+            />
+
+            <button
+              type="submit"
+              disabled={loading || (!input.trim() && !imageData)}
+              aria-label="Send message"
+              className="btn-primary !px-4 !py-2.5 shrink-0"
+            >
+              <Send size={17} aria-hidden="true" />
+              <span className="hidden sm:inline">Send</span>
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   );
-};
+}
 
 export default AIChat;

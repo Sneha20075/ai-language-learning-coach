@@ -1,131 +1,90 @@
-import { motion } from "framer-motion";
-import { Sparkles, Target, Cpu, Users, ChevronRight, Zap } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BookOpen, Cpu, ShieldCheck, Layers, ArrowRight } from "lucide-react";
 
-const stats = [
-  { n: "500+", l: "Topics", icon: <Sparkles size={24} className="text-accent" /> },
-  { n: "24/7",  l: "Coaching", icon: <Cpu size={24} className="text-primary" /> },
-  { n: "98%",   l: "Accuracy", icon: <Target size={24} className="text-primary" /> },
-  { n: "Elite", l: "Pedagogy", icon: <Zap size={24} className="text-accent" fill="currentColor" /> },
-];
-
-const team = [
-  { initials: "JD", name: "John Doe",       role: "Founder & Architect",  color: "#1A237E" },
-  { initials: "AS", name: "Alice Smith",    role: "AI Lead",             color: "#4852D9" },
-  { initials: "BW", name: "Bob Wilson",     role: "Design Lead",         color: "#FFD700" },
+const STACK_ITEMS = [
+  {
+    title: "Frontend",
+    detail: "React 19, Vite, Tailwind CSS v4, React Router, and Axios.",
+    icon: Layers,
+  },
+  {
+    title: "Backend & Database",
+    detail: "Express 5 REST API with Mongoose (MongoDB) and JWT authentication.",
+    icon: ShieldCheck,
+  },
+  {
+    title: "AI Engine",
+    detail: "Google Gemini API via the @google/genai SDK using structured JSON outputs.",
+    icon: Cpu,
+  },
+  {
+    title: "Learning Science",
+    detail: "Server-side SuperMemo SM-2 spaced repetition and IST daily streak tracking.",
+    icon: BookOpen,
+  },
 ];
 
 function About() {
   return (
-    <div className="min-h-screen bg-bg py-32 px-6 relative overflow-hidden">
-      
-      {/* Background Decorations */}
-      <div className="absolute top-[-5%] left-[-5%] w-[40%] h-[40%] rounded-full bg-primary/5 blur-[120px]"></div>
-      <div className="absolute bottom-[-5%] right-[-5%] w-[40%] h-[40%] rounded-full bg-accent/5 blur-[120px]"></div>
+    <div className="page-shell">
+      <div className="page-container max-w-4xl space-y-10">
+        <header className="space-y-3">
+          <span className="badge-primary">About the Project</span>
+          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">
+            Built to make language practice practical and transparent
+          </h1>
+          <p className="text-base text-slate-600 leading-relaxed max-w-2xl">
+            LinguaCoach is a college mini-project designed to help learners practice conversations, review vocabulary, check grammar, and learn words from photos using live AI feedback.
+          </p>
+        </header>
 
-      <div className="max-w-6xl mx-auto relative z-10">
-        {/* Header */}
-        <div className="text-center mb-24">
-            <motion.div 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/5 border border-primary/10 text-primary text-[0.65rem] font-black tracking-widest uppercase mb-8"
-            >
-                <Sparkles size={14} className="text-accent" fill="currentColor" />
-                The LinguaCoach Mission
-            </motion.div>
-            <motion.h1 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="font-display text-6xl md:text-8xl font-black text-primary tracking-tight leading-[0.95] mb-10"
-            >
-                Reimagining How <br />
-                The World <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent">Communicates.</span>
-            </motion.h1>
-            <motion.p 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="text-text-sec text-lg leading-relaxed max-w-2xl mx-auto"
-            >
-                LinguaCoach AI was built to bridge the gap between "knowing words" and "mastering communication." We use advanced AI to help you think, speak, and connect in any language.
-            </motion.p>
-        </div>
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="card space-y-2.5">
+            <h2 className="text-lg font-bold text-slate-900">Project Goal</h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Many learners memorize word lists without practicing real sentences. LinguaCoach pairs structured lessons and SM-2 flashcards with interactive chat and image-based vocabulary practice.
+            </p>
+          </div>
+          <div className="card space-y-2.5">
+            <h2 className="text-lg font-bold text-slate-900">Honest Tracking</h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              All XP, streaks, quiz results, and grammar mistakes displayed on your Progress page come directly from MongoDB. New accounts start at zero until real study activity occurs.
+            </p>
+          </div>
+        </section>
 
-        {/* Vision Cards */}
-        <div className="grid md:grid-cols-2 gap-8 mb-32">
-            <motion.div 
-                whileHover={{ y: -5 }}
-                className="bg-white border border-border p-12 rounded-[2.5rem] shadow-2xl shadow-primary/5"
-            >
-               <h3 className="text-2xl font-black text-primary mb-6 flex items-center gap-4">
-                 <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-accent text-sm">01</div>
-                 The Vision
-               </h3>
-               <p className="text-text-sec leading-relaxed text-lg">
-                 Language is more than just grammar. It's the ability to articulate complex ideas and connect emotionally. Our vision is to provide every learner with an elite personal coach that's available 24/7.
-               </p>
-            </motion.div>
-            <motion.div 
-                whileHover={{ y: -5 }}
-                className="bg-white border border-border p-12 rounded-[2.5rem] shadow-2xl shadow-primary/5"
-            >
-               <h3 className="text-2xl font-black text-primary mb-6 flex items-center gap-4">
-                 <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-accent text-sm">02</div>
-                 The Technology
-               </h3>
-               <p className="text-text-sec leading-relaxed text-lg">
-                 Powered by Gemini 1.5 Flash, our engine analyzes your logical flow, syntax, and persuasive impact. We don't just correct your errors; we help you refine your voice in any language you choose.
-               </p>
-            </motion.div>
-        </div>
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold text-slate-900">Technology Stack</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {STACK_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.title} className="card flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Icon size={20} aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                    <p className="text-sm text-slate-600">{item.detail}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-32">
-          {stats.map((s, i) => (
-            <motion.div 
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: i * 0.1 }}
-                key={s.l} 
-                className="bg-white border border-border p-10 rounded-[2rem] text-center shadow-lg hover:shadow-primary/10 transition-all"
-            >
-              <div className="w-12 h-12 rounded-xl bg-bg flex items-center justify-center mx-auto mb-6">
-                {s.icon}
-              </div>
-              <div className="text-4xl font-black text-primary tracking-tight mb-2">{s.n}</div>
-              <div className="text-[0.65rem] text-text-sec uppercase tracking-[0.2em] font-black">{s.l}</div>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* Team Area */}
-        <div className="text-center mb-16">
-            <h3 className="font-display text-4xl font-black text-primary tracking-tight mb-4">Meet the Architects</h3>
-            <p className="text-text-sec font-medium">The minds building the future of language learning.</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-          {team.map((t, i) => (
-            <motion.div 
-                whileHover={{ y: -5 }}
-                key={t.name} 
-                className="bg-white border border-border p-10 rounded-[2.5rem] text-center shadow-xl shadow-primary/5 group"
-            >
-              <div 
-                className="w-20 h-20 rounded-2xl mx-auto mb-8 flex items-center justify-center text-xl font-black transition-all group-hover:rotate-6 shadow-lg shadow-primary/10"
-                style={{ backgroundColor: `${t.color}10`, color: t.color, border: `1px solid ${t.color}20` }}
-              >
-                {t.initials}
-              </div>
-              <h4 className="text-xl font-bold text-primary mb-2">{t.name}</h4>
-              <p className="text-[0.65rem] text-text-sec uppercase tracking-[0.2em] font-black mb-6">{t.role}</p>
-              <div className="flex justify-center">
-                 <button className="text-primary hover:text-accent transition-colors"><ChevronRight size={20} /></button>
-              </div>
-            </motion.div>
-          ))}
-        </div>
+        <section className="card bg-indigo-50 border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-slate-900">Known Limitations</h2>
+            <p className="text-sm text-slate-700">
+              AI-generated replies require a valid Gemini API key and internet access. Voice input depends on browser Web Speech API support.
+            </p>
+          </div>
+          <Link to="/signup" className="btn-primary shrink-0">
+            Get started
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </section>
       </div>
     </div>
   );

@@ -1,65 +1,62 @@
 import { useState, useEffect, useCallback } from "react";
-import axios from "axios";
-import { HelpCircle, Check, X, ArrowRight, RefreshCw, Sparkles, Zap, BrainCircuit, Trophy, CheckCircle2 } from "lucide-react";
-import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { CheckCircle2, XCircle, ArrowRight, RefreshCw, Trophy } from "lucide-react";
+import { toast } from "react-toastify";
+import { api, getApiError } from "../utils/api";
+import { useAuth } from "../context/AuthContext";
+import LanguageSwitcher from "../components/LanguageSwitcher";
+import { LoadingState, ErrorState, EmptyState } from "../components/StateViews";
 
 function Quiz() {
-  const [quiz, setQuiz] = useState(null);
-  const [currentQIndex, setCurrentQIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState(null);
-  const [isAnswered, setIsAnswered] = useState(false);
-  const [score, setScore] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [regenerating, setRegenerating] = useState(false);
-  const [targetLanguage, setTargetLanguage] = useState(
-    () => localStorage.getItem("targetLanguage") || "Spanish"
-  );
+  const { user, targetLanguage, syncStats } = useAuth();
+  const isAdmin = user?.role === "admin";
   const navigate = useNavigate();
 
-  const fetchQuiz = useCallback(async (lang) => {
-    setLoading(true);
-    try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
+  const [quiz, setQuiz] = useState(null);
+  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [answers, setAnswers] = useState([]);
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [isAnswered, setIsAnswered] = useState(false);
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
 
-      const res = await axios.get(
-        `${import.meta.env.VITE_BACKEND_URL}/api/features/quiz?lang=${lang}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (res.data.success) {
+  const fetchQuiz = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setResult(null);
+    try {
+      const res = await api.get(`/api/features/quiz?lang=${encodeURIComponent(targetLanguage)}`);
+      if (res.data?.success && res.data.data) {
         setQuiz(res.data.data);
         setCurrentQIndex(0);
-        setScore(0);
+        setAnswers([]);
         setSelectedOption(null);
         setIsAnswered(false);
+      } else {
+        setQuiz(null);
       }
-    } catch (error) {
-      toast.error("Failed to load quiz.");
+    } catch (err) {
+      setError(getApiError(err, "Could not load quiz."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [targetLanguage]);
 
   useEffect(() => {
-    fetchQuiz(targetLanguage);
-  }, [targetLanguage, fetchQuiz]);
+    fetchQuiz();
+  }, [fetchQuiz]);
 
   const handleRegenerate = async () => {
     setRegenerating(true);
     try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
-
-      await axios.delete(
-        `${import.meta.env.VITE_BACKEND_URL}/api/features/refresh?lang=${targetLanguage}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      await fetchQuiz(targetLanguage);
-      toast.success("Intelligence re-calibrated.");
-    } catch (error) {
-      toast.error("Regeneration failed.");
+      await api.delete(`/api/features/refresh?lang=${encodeURIComponent(targetLanguage)}`);
+      await fetchQuiz();
+      toast.success("Quiz refreshed.");
+    } catch (err) {
+      toast.error(getApiError(err, "Only admins can refresh cached content."));
     } finally {
       setRegenerating(false);
     }
@@ -69,164 +66,222 @@ function Quiz() {
     if (isAnswered) return;
     setSelectedOption(option);
     setIsAnswered(true);
-    if (option === quiz.questions[currentQIndex].correctAnswer) {
-      setScore(score + 1);
-    }
+    setAnswers((prev) => {
+      const next = [...prev];
+      next[currentQIndex] = option;
+      return next;
+    });
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (currentQIndex < quiz.questions.length - 1) {
-      setCurrentQIndex(currentQIndex + 1);
+      setCurrentQIndex((prev) => prev + 1);
       setSelectedOption(null);
       setIsAnswered(false);
-    } else {
-      setCurrentQIndex(currentQIndex + 1);
+      return;
+    }
+
+    // Submit quiz to backend so real score, XP, and streak are persisted
+    setSubmitting(true);
+    try {
+      const res = await api.post("/api/features/quiz/submit", {
+        quizId: quiz._id,
+        answers,
+      });
+      if (res.data?.success && res.data.data) {
+        setResult(res.data.data);
+        syncStats({
+          totalXP: res.data.data.totalXP,
+          streak: res.data.data.currentStreak,
+        });
+      }
+    } catch (err) {
+      toast.error(getApiError(err, "Could not save quiz result."));
+      const localScore = quiz.questions.reduce(
+        (acc, q, i) => acc + (answers[i] === q.correctAnswer ? 1 : 0),
+        0
+      );
+      setResult({
+        score: localScore,
+        total: quiz.questions.length,
+        percentage: Math.round((localScore / quiz.questions.length) * 100),
+        xpEarned: 0,
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  if (loading)
+  if (loading) return <LoadingState message={`Loading ${targetLanguage} quiz...`} />;
+  if (error) return <ErrorState message={error} onRetry={fetchQuiz} />;
+  if (!quiz || !quiz.questions?.length) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-washi">
-        <div className="relative">
-            <BrainCircuit size={48} className="text-sakura animate-pulse" />
-            <div className="absolute inset-0 bg-sakura/20 blur-2xl rounded-full"></div>
+      <div className="page-shell">
+        <EmptyState
+          title="No quiz available"
+          message={`No quiz could be loaded for ${targetLanguage}.`}
+          action={
+            <button type="button" onClick={fetchQuiz} className="btn-primary">
+              Retry
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (result) {
+    return (
+      <div className="page-shell flex items-center justify-center">
+        <div className="card max-w-lg w-full text-center space-y-6 p-8">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+            <Trophy size={30} aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold text-slate-900">Quiz complete</h1>
+            <p className="text-sm text-slate-600">{quiz.title}</p>
+          </div>
+          <div className="text-5xl font-bold text-indigo-700">{result.percentage}%</div>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+              <div className="text-slate-500">Score</div>
+              <div className="text-lg font-bold text-slate-900">
+                {result.score} / {result.total}
+              </div>
+            </div>
+            <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-200">
+              <div className="text-emerald-700">XP Earned</div>
+              <div className="text-lg font-bold text-emerald-800">+{result.xpEarned}</div>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <button type="button" onClick={fetchQuiz} className="btn-secondary">
+              <RefreshCw size={16} aria-hidden="true" />
+              Retake quiz
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/progress")}
+              className="btn-primary"
+            >
+              View progress
+            </button>
+          </div>
         </div>
-        <p className="mt-8 text-ink font-black uppercase tracking-[0.3em] text-[10px]">Processing Neural Quiz Nodes...</p>
-      </div>
-    );
-
-  if (!quiz)
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-washi">
-        <p className="text-ink/40 font-black uppercase tracking-widest">No Intelligence Assessments.</p>
-      </div>
-    );
-
-  const isFinished = currentQIndex >= quiz.questions.length;
-
-  if (isFinished) {
-    return (
-      <div className="min-h-screen bg-washi flex flex-col items-center justify-center p-8">
-        <motion.div 
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="glass-card !p-16 !rounded-[4rem] text-center max-w-2xl w-full border-4 border-ink shadow-2xl shadow-ink/20"
-        >
-          <div className="w-20 h-20 rounded-[2rem] bg-ink text-sakura flex items-center justify-center mx-auto mb-10 shadow-2xl">
-              <Trophy size={40} strokeWidth={2.5} />
-          </div>
-          <h2 className="text-5xl font-black text-ink tracking-tighter mb-4 uppercase">Simulation <span className="text-sakura">Complete.</span></h2>
-          <p className="text-lg text-ink/40 font-bold mb-12 uppercase tracking-widest">Assessment Logic Terminated</p>
-          
-          <div className="text-9xl font-black text-ink mb-16 tracking-tighter leading-none">
-            {Math.round((score / quiz.questions.length) * 100)}%
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <button
-                onClick={handleRegenerate}
-                disabled={regenerating}
-                className="btn-premium-outline !py-5"
-              >
-                <RefreshCw size={18} className={regenerating ? "animate-spin" : ""} /> Try New Module
-              </button>
-              <button onClick={() => navigate("/")} className="btn-premium !py-5">
-                Return Dashboard
-              </button>
-          </div>
-        </motion.div>
       </div>
     );
   }
 
   const currentQ = quiz.questions[currentQIndex];
+  const progressPct = Math.round(((currentQIndex + 1) / quiz.questions.length) * 100);
 
   return (
-    <div className="min-h-screen bg-washi pt-40 pb-32 flex flex-col items-center">
-      <div className="container-premium max-w-4xl text-center">
-        
-        <div className="flex flex-col items-center mb-16">
-            <div className="flex items-center gap-3 mb-6">
-                <span className="pill-badge text-sakura border-sakura">Neural Audit</span>
-                <span className="text-ink/20 font-black">/</span>
-                <span className="text-[10px] font-black text-ink uppercase tracking-widest">{targetLanguage} Validation</span>
-            </div>
-            <h1 className="text-5xl md:text-7xl font-black text-ink tracking-tighter leading-none mb-6 uppercase">Skill <span className="text-sakura italic">Quiz.</span></h1>
-            <div className="flex items-center gap-4">
-                <span className="text-[10px] font-black text-ink/20 uppercase tracking-widest">Question {currentQIndex + 1} of {quiz.questions.length}</span>
-                <div className="w-1.5 h-1.5 rounded-full bg-ink/10"></div>
+    <div className="page-shell">
+      <div className="page-container max-w-2xl space-y-6">
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold text-slate-900">{quiz.title}</h1>
+            <p className="text-sm text-slate-600">
+              Question {currentQIndex + 1} of {quiz.questions.length}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <LanguageSwitcher id="quiz-language-switcher" />
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleRegenerate}
+                disabled={regenerating}
+                className="btn-secondary"
+              >
+                <RefreshCw
+                  size={16}
+                  className={regenerating ? "animate-spin" : ""}
+                  aria-hidden="true"
+                />
+                Refresh
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Progress Bar */}
+        <div
+          className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="h-full bg-indigo-600 rounded-full transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        {/* Question Card */}
+        <div className="card space-y-6">
+          <h2 className="text-xl font-bold text-slate-900 leading-snug">
+            {currentQ.questionText}
+          </h2>
+
+          <div className="space-y-3">
+            {currentQ.options.map((opt) => {
+              const isCorrect = opt === currentQ.correctAnswer;
+              const isChosen = opt === selectedOption;
+              let style = "bg-white border-slate-300 text-slate-800 hover:bg-slate-50";
+              let Icon = null;
+
+              if (isAnswered) {
+                if (isCorrect) {
+                  style = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold";
+                  Icon = <CheckCircle2 size={20} className="text-emerald-600 shrink-0" aria-hidden="true" />;
+                } else if (isChosen) {
+                  style = "bg-rose-50 border-rose-500 text-rose-900 font-semibold";
+                  Icon = <XCircle size={20} className="text-rose-600 shrink-0" aria-hidden="true" />;
+                } else {
+                  style = "bg-slate-50 border-slate-200 text-slate-500";
+                }
+              }
+
+              return (
                 <button
-                    onClick={handleRegenerate}
-                    disabled={regenerating}
-                    className="flex items-center gap-2 text-[10px] font-black text-sakura uppercase tracking-widest hover:opacity-70 transition-opacity"
+                  key={opt}
+                  type="button"
+                  disabled={isAnswered}
+                  onClick={() => handleSelect(opt)}
+                  className={`w-full text-left px-4 py-3.5 rounded-xl border text-sm flex items-center justify-between gap-3 transition cursor-pointer disabled:cursor-default ${style}`}
                 >
-                    <RefreshCw size={12} strokeWidth={3} className={regenerating ? "animate-spin" : ""} />
-                    {regenerating ? "Regenerating..." : "Reload Test"}
+                  <span>{opt}</span>
+                  {Icon}
                 </button>
+              );
+            })}
+          </div>
+
+          {isAnswered && currentQ.explanation && (
+            <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-sm text-slate-800">
+              <strong className="text-indigo-800">Explanation:</strong> {currentQ.explanation}
             </div>
-        </div>
+          )}
 
-        <div className="w-full max-w-2xl glass-card !p-12 !rounded-[3rem] shadow-[0_40px_100px_-20px_rgba(38,29,34,0.3)]">
-            <h3 className="text-3xl font-black text-ink mb-12 leading-tight tracking-tight">
-                {currentQ.questionText}
-            </h3>
-
-            <div className="space-y-6">
-                {currentQ.options.map((opt, idx) => {
-                    let style = "border-ink/5 text-ink/40 bg-white hover:border-ink hover:text-ink";
-                    let icon = null;
-
-                    if (isAnswered) {
-                        if (opt === currentQ.correctAnswer) {
-                            style = "bg-ink text-white border-ink shadow-2xl";
-                            icon = <CheckCircle2 size={24} strokeWidth={3} className="text-sakura" />;
-                        } else if (opt === selectedOption) {
-                            style = "bg-rose-500 border-rose-500 text-white shadow-2xl";
-                            icon = <X size={24} strokeWidth={3} />;
-                        } else {
-                            style = "opacity-20 border-ink/5 text-ink/40 bg-white";
-                        }
-                    } else if (selectedOption === opt) {
-                        style = "border-sakura text-sakura bg-sakura/5 shadow-xl";
-                    }
-
-                    return (
-                        <button
-                            key={idx}
-                            disabled={isAnswered}
-                            onClick={() => handleSelect(opt)}
-                            className={`w-full text-left p-6 rounded-2xl border-4 flex items-center justify-between transition-all duration-500 font-black uppercase tracking-widest text-xs ${style}`}
-                        >
-                            <span>{opt}</span>
-                            {icon}
-                        </button>
-                    );
-                })}
+          {isAnswered && (
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleNext}
+                className="btn-primary"
+              >
+                {submitting
+                  ? "Saving..."
+                  : currentQIndex === quiz.questions.length - 1
+                  ? "Finish quiz"
+                  : "Next question"}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
             </div>
-
-            <AnimatePresence>
-                {isAnswered && (
-                    <motion.div 
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="mt-12 pt-10 border-t-2 border-ink/5"
-                    >
-                        <button
-                            onClick={handleNext}
-                            className="btn-premium w-full !py-6 text-xl shadow-2xl shadow-ink/20"
-                        >
-                            {currentQIndex === quiz.questions.length - 1 ? "Terminate Audit" : "Initialize Next Logic"}
-                            <ArrowRight size={22} strokeWidth={3} />
-                        </button>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-        </div>
-
-        <div className="mt-16 flex items-center justify-center gap-8 opacity-20">
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Zap size={14}/> Instant Logic</div>
-            <div className="w-1.5 h-1.5 rounded-full bg-ink"></div>
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Sparkles size={14}/> Neural Accuracy</div>
+          )}
         </div>
       </div>
     </div>

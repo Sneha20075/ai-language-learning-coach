@@ -1,9 +1,10 @@
 import { useState } from "react";
-import axios from "axios";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { motion } from "framer-motion";
-import { User, Mail, Lock, Globe, ArrowRight, Cpu, Sparkles } from "lucide-react";
+import { User, Mail, Lock, ArrowRight, Loader2, Languages } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { SUPPORTED_LANGUAGES } from "../utils/languages";
+import { getApiError } from "../utils/api";
 
 function Signup() {
   const [formData, setFormData] = useState({
@@ -11,139 +12,199 @@ function Signup() {
     email: "",
     password: "",
     nativeLanguage: "English",
-    targetLanguage: "Spanish"
+    targetLanguage: "Spanish",
   });
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const { register } = useAuth();
   const navigate = useNavigate();
 
   const handleSignup = async (e) => {
     e.preventDefault();
+    setError("");
+
+    if (formData.name.trim().length < 2) {
+      setError("Name must be at least 2 characters long.");
+      return;
+    }
+    if (formData.password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/auth/register`, formData);
-      if (res.data.success) {
-        localStorage.setItem("userInfo", JSON.stringify(res.data.data));
-        toast.success("Profile Provisioned");
-        navigate("/");
-      }
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Provisioning Failed");
+      await register({
+        ...formData,
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+      });
+      toast.success("Account created successfully.");
+      navigate("/learn", { replace: true });
+    } catch (err) {
+      const msg = getApiError(err, "Could not create account.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-washi flex items-center justify-center p-6 py-32">
-      <div className="absolute top-0 left-0 w-full h-full bg-[url('https://www.transparenttextures.com/patterns/pinstriped-suit.png')] opacity-5 pointer-events-none"></div>
-      
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-2xl glass-card !p-12 relative z-10"
-      >
-        <div className="text-center mb-12">
-            <div className="w-16 h-16 rounded-2xl bg-ink text-sakura flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-ink/20">
-                <Sparkles size={32} strokeWidth={2} />
-            </div>
-            <h1 className="text-4xl font-black text-ink tracking-tighter mb-4">Create Identity.</h1>
-            <p className="text-[10px] font-black text-ink/40 uppercase tracking-[0.2em]">Neural Network Enrollment</p>
+    <div className="page-shell flex items-center justify-center">
+      <div className="w-full max-w-lg card p-7 sm:p-8 space-y-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center mx-auto">
+            <Languages size={24} aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900">Create your account</h1>
+          <p className="text-sm text-slate-600">
+            Choose your languages to start learning with LinguaCoach.
+          </p>
         </div>
 
-        <form onSubmit={handleSignup} className="space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-3">
-                <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Full Name</label>
-                <div className="relative group">
-                    <User className="absolute left-5 top-1/2 -translate-y-1/2 text-ink/20 group-focus-within:text-sakura transition-colors" size={20} />
-                    <input
-                        type="text"
-                        required
-                        className="w-full bg-white/50 border-2 border-ink/5 p-5 pl-14 rounded-2xl focus:border-sakura focus:bg-white outline-none text-sm font-bold transition-all placeholder:text-ink/20"
-                        placeholder="Operator Name"
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    />
-                </div>
-            </div>
-            <div className="space-y-3">
-                <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Email Address</label>
-                <div className="relative group">
-                    <Mail className="absolute left-5 top-1/2 -translate-y-1/2 text-ink/20 group-focus-within:text-sakura transition-colors" size={20} />
-                    <input
-                        type="email"
-                        required
-                        className="w-full bg-white/50 border-2 border-ink/5 p-5 pl-14 rounded-2xl focus:border-sakura focus:bg-white outline-none text-sm font-bold transition-all placeholder:text-ink/20"
-                        placeholder="name@neural.net"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    />
-                </div>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Access Cipher (Password)</label>
-            <div className="relative group">
-                <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-ink/20 group-focus-within:text-sakura transition-colors" size={20} />
-                <input
-                    type="password"
-                    required
-                    className="w-full bg-white/50 border-2 border-ink/5 p-5 pl-14 rounded-2xl focus:border-sakura focus:bg-white outline-none text-sm font-bold transition-all placeholder:text-ink/20"
-                    placeholder="Min. 8 characters"
-                    value={formData.password}
-                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+        <form onSubmit={handleSignup} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="signup-name" className="label-text">
+                Full name
+              </label>
+              <div className="relative">
+                <User
+                  size={18}
+                  className="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
                 />
+                <input
+                  id="signup-name"
+                  type="text"
+                  required
+                  autoComplete="name"
+                  placeholder="Your name"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="input-field pl-10"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="signup-email" className="label-text">
+                Email
+              </label>
+              <div className="relative">
+                <Mail
+                  size={18}
+                  className="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="signup-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="input-field pl-10"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-3">
-                <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Primary Language</label>
-                <select 
-                    className="w-full bg-white/50 border-2 border-ink/5 p-5 rounded-2xl focus:border-sakura outline-none text-sm font-bold transition-all appearance-none cursor-pointer"
-                    value={formData.nativeLanguage}
-                    onChange={(e) => setFormData({ ...formData, nativeLanguage: e.target.value })}
-                >
-                    <option>English</option>
-                    <option>Hindi</option>
-                    <option>Spanish</option>
-                    <option>French</option>
-                </select>
-            </div>
-            <div className="space-y-3">
-                <label className="text-[10px] font-black text-ink uppercase tracking-widest ml-1">Learning Target</label>
-                <select 
-                    className="w-full bg-white/50 border-2 border-ink/5 p-5 rounded-2xl focus:border-sakura outline-none text-sm font-bold transition-all appearance-none cursor-pointer"
-                    value={formData.targetLanguage}
-                    onChange={(e) => setFormData({ ...formData, targetLanguage: e.target.value })}
-                >
-                    <option>Spanish</option>
-                    <option>French</option>
-                    <option>German</option>
-                    <option>Japanese</option>
-                    <option>Hindi</option>
-                    <option>English</option>
-                </select>
+          <div>
+            <label htmlFor="signup-password" className="label-text">
+              Password
+            </label>
+            <div className="relative">
+              <Lock
+                size={18}
+                className="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="signup-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                className="input-field pl-10"
+              />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-premium w-full justify-center py-5 text-lg mt-4"
-          >
-            {loading ? "Provisioning..." : "Initialize Identity"}
-            {!loading && <ArrowRight size={22} />}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="signup-native" className="label-text">
+                Native language
+              </label>
+              <select
+                id="signup-native"
+                value={formData.nativeLanguage}
+                onChange={(e) => setFormData({ ...formData, nativeLanguage: e.target.value })}
+                className="input-field"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="signup-target" className="label-text">
+                Language to learn
+              </label>
+              <select
+                id="signup-target"
+                value={formData.targetLanguage}
+                onChange={(e) => setFormData({ ...formData, targetLanguage: e.target.value })}
+                className="input-field"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            {loading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                Creating account...
+              </>
+            ) : (
+              <>
+                Get started
+                <ArrowRight size={16} aria-hidden="true" />
+              </>
+            )}
           </button>
         </form>
 
-        <div className="mt-12 pt-10 border-t border-ink/5 text-center">
-            <p className="text-sm font-bold text-ink/40">
-                Already Initialized? <Link to="/login" className="text-sakura hover:underline ml-2 font-black uppercase tracking-widest text-[10px]">Secure Login</Link>
-            </p>
-        </div>
-      </motion.div>
+        <p className="text-center text-sm text-slate-600 pt-2 border-t border-slate-200">
+          Already have an account?{" "}
+          <Link to="/login" className="text-indigo-600 font-semibold hover:underline">
+            Log in
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

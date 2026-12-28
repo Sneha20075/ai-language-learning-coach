@@ -1,34 +1,88 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  Camera, ImagePlus, Loader2, RefreshCw, Video, VideoOff,
-  Pencil, Eraser, Trash2, Sparkles, RotateCcw, Zap, ChevronRight, Activity, Cpu, Scan, Box
+  Camera,
+  VideoOff,
+  Pencil,
+  Eraser,
+  Trash2,
+  Loader2,
+  Volume2,
+  CheckCircle2,
+  XCircle,
+  Upload,
 } from "lucide-react";
+import { toast } from "react-toastify";
+import { api, getApiError } from "../utils/api";
+import { useAuth } from "../context/AuthContext";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 
 const TAB_CAMERA = "camera";
 const TAB_DRAW = "draw";
 
 function ObjectDetection() {
+  const { targetLanguage } = useAuth();
+
   const [activeTab, setActiveTab] = useState(TAB_CAMERA);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const [results, setResults] = useState(null);
-  const [targetLanguage, setTargetLanguage] = useState(() => localStorage.getItem("targetLanguage") || "Spanish");
+  const [quizAnswers, setQuizAnswers] = useState({});
 
-  // --- CAMERA LOGIC ---
+  // Camera refs — track MediaStream in a ref so cleanup ALWAYS stops tracks reliably
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
-  const [stream, setStream] = useState(null);
+  const streamRef = useRef(null);
+  const [cameraActive, setCameraActive] = useState(false);
 
-  // --- DRAWING LOGIC ---
+  // Drawing refs
   const drawCanvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [tool, setTool] = useState("pencil");
   const [brushSize, setBrushSize] = useState(6);
-  const [brushColor, setBrushColor] = useState("#1E1A1D");
+  const [brushColor, setBrushColor] = useState("#0f172a");
 
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    stopCamera();
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+      });
+      streamRef.current = s;
+      if (videoRef.current) {
+        videoRef.current.srcObject = s;
+      }
+      setCameraActive(true);
+      setError("");
+    } catch {
+      setCameraActive(false);
+      setError("Camera access was denied or unavailable. You can upload a photo or use the Sketch tab.");
+    }
+  }, [stopCamera]);
+
+  // Stop camera cleanly on tab switch AND page unmount
+  useEffect(() => {
+    if (activeTab === TAB_CAMERA) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+    return () => {
+      stopCamera();
+    };
+  }, [activeTab, startCamera, stopCamera]);
+
+  // Init draw canvas
   useEffect(() => {
     if (activeTab === TAB_DRAW && drawCanvasRef.current) {
       const canvas = drawCanvasRef.current;
@@ -40,23 +94,68 @@ function ObjectDetection() {
     }
   }, [activeTab]);
 
+  const sendForDetection = async (base64, mimeType) => {
+    setLoading(true);
+    setError("");
+    setResults(null);
+    setQuizAnswers({});
+    try {
+      const res = await api.post("/api/object-detection/detect", {
+        imageBase64: base64,
+        imageMimeType: mimeType,
+        targetLanguage,
+      });
+      if (res.data?.success && res.data.data) {
+        setResults(res.data.data);
+      }
+    } catch (err) {
+      const msg = getApiError(err, "Could not analyze image. Please try again.");
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const captureAndDetect = () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const base64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    sendForDetection(base64, "image/jpeg");
+  };
+
+  const handleUploadFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowed.includes(file.type)) {
+      toast.error("Please upload a JPEG, PNG, WebP, or GIF image.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = String(reader.result || "");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      sendForDetection(base64, file.type);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
   const getCoordinates = (e) => {
     const canvas = drawCanvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
-
-    if (e.touches && e.touches.length > 0) {
-      return {
-        x: (e.touches[0].clientX - rect.left) * scaleX,
-        y: (e.touches[0].clientY - rect.top) * scaleY
-      };
-    }
-
+    const point = e.touches?.[0] || e;
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY
+      x: (point.clientX - rect.left) * scaleX,
+      y: (point.clientY - rect.top) * scaleY,
     };
   };
 
@@ -65,33 +164,26 @@ function ObjectDetection() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const { x, y } = getCoordinates(e);
-
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineWidth = brushSize;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.strokeStyle = tool === "eraser" ? "#FFFFFF" : brushColor;
-    
     setIsDrawing(true);
     if (e.cancelable) e.preventDefault();
   };
 
   const draw = (e) => {
-    if (!isDrawing) return;
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    if (!isDrawing || !drawCanvasRef.current) return;
+    const ctx = drawCanvasRef.current.getContext("2d");
     const { x, y } = getCoordinates(e);
-
     ctx.lineTo(x, y);
     ctx.stroke();
     if (e.cancelable) e.preventDefault();
   };
 
-  const stopDrawing = () => {
-    setIsDrawing(false);
-  };
+  const stopDrawing = () => setIsDrawing(false);
 
   const clearCanvas = () => {
     const canvas = drawCanvasRef.current;
@@ -99,321 +191,378 @@ function ObjectDetection() {
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    setResults(null);
   };
 
   const analyzeDrawing = async () => {
     const canvas = drawCanvasRef.current;
     if (!canvas) return;
     setLoading(true);
+    setError("");
+    setResults(null);
+    setQuizAnswers({});
     const base64 = canvas.toDataURL("image/png").split(",")[1];
-
     try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
-
-      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/object-detection/analyze-drawing`, {
+      const res = await api.post("/api/object-detection/analyze-drawing", {
         imageBase64: base64,
-        targetLanguage
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
+        imageMimeType: "image/png",
+        targetLanguage,
       });
-      if (res.data.success) {
+      if (res.data?.success && res.data.data) {
         setResults(res.data.data);
       }
     } catch (err) {
-      toast.error("Sketch analysis failed. Verify identity.");
+      const msg = getApiError(err, "Could not analyze sketch. Please try again.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const startCamera = async () => {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      setStream(s);
-      if (videoRef.current) videoRef.current.srcObject = s;
-    } catch (err) {
-      toast.error("Optic access denied.");
-    }
-  };
-
-  const stopCamera = () => {
-    if (stream) {
-      stream.getTracks().forEach(t => t.stop());
-      setStream(null);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === TAB_CAMERA) startCamera();
-    else stopCamera();
-    return () => stopCamera();
-  }, [activeTab]);
-
-  const captureAndDetect = async () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    setLoading(true);
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    const base64 = canvas.toDataURL("image/jpeg").split(",")[1];
-
-    try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
-
-      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/object-detection/detect`, {
-        imageBase64: base64,
-        targetLanguage
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.data.success) setResults(res.data.data);
-    } catch (err) {
-      toast.error("Analysis interrupted. Verify identity.");
-    } finally {
-      setLoading(false);
+  const speak = (text) => {
+    if ("speechSynthesis" in window && text) {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
     }
   };
 
   return (
-    <div className="min-h-screen bg-washi pt-40 pb-32">
-      <div className="container-premium">
-        
-        {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-12 mb-20 border-b-4 border-ink pb-12">
-            <div>
-                <div className="flex items-center gap-3 mb-6">
-                    <span className="pill-badge text-sakura border-sakura">Linguistic Optics</span>
-                    <span className="text-ink/20 font-black">/</span>
-                    <span className="text-[10px] font-black text-ink uppercase tracking-widest">v2.5 Scanning Simulation</span>
+    <div className="page-shell">
+      <div className="page-container space-y-6">
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold text-slate-900">Photo Translator</h1>
+            <p className="text-sm text-slate-600">
+              Capture a photo, upload an image, or sketch an object to learn its{" "}
+              <span className="font-semibold text-slate-900">{targetLanguage}</span> name and take a quick quiz.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <LanguageSwitcher id="photo-language-switcher" />
+            <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(TAB_CAMERA);
+                  setResults(null);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  activeTab === TAB_CAMERA
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Camera
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(TAB_DRAW);
+                  setResults(null);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  activeTab === TAB_DRAW
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Sketch
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Input Panel */}
+          <div className="lg:col-span-7 card space-y-4">
+            {activeTab === TAB_CAMERA ? (
+              <>
+                <div className="relative aspect-video bg-slate-900 rounded-2xl overflow-hidden">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-cover"
+                  />
+                  <canvas ref={canvasRef} className="hidden" />
+                  {!cameraActive && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-slate-300">
+                      <VideoOff size={36} aria-hidden="true" />
+                      <p className="text-sm">Camera is not active.</p>
+                      <button type="button" onClick={startCamera} className="btn-primary">
+                        Enable camera
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <h1 className="text-5xl md:text-7xl font-black text-ink tracking-tighter leading-none mb-4 uppercase">Visual <span className="text-sakura italic">Lens.</span></h1>
-                <p className="text-xl text-ink/40 font-bold max-w-xl">Environment-to-Language transition via high-density neural analysis.</p>
-            </div>
-            
-            <div className="flex bg-ink p-1.5 rounded-2xl shadow-2xl shadow-ink/20">
-                <button 
-                    onClick={() => { setActiveTab(TAB_CAMERA); setResults(null); }}
-                    className={`px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all duration-500 ${activeTab === TAB_CAMERA ? 'bg-white text-ink shadow-lg' : 'text-white/40 hover:text-white'}`}
-                >
-                    Optical Sensor
-                </button>
-                <button 
-                    onClick={() => { setActiveTab(TAB_DRAW); setResults(null); }}
-                    className={`px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all duration-500 ${activeTab === TAB_DRAW ? 'bg-white text-ink shadow-lg' : 'text-white/40 hover:text-white'}`}
-                >
-                    Sketch Lab
-                </button>
-            </div>
-        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-start">
-            
-            {/* INTERFACE AREA */}
-            <div className="lg:col-span-7">
-                <div className="relative rounded-[3rem] overflow-hidden bg-ink p-4 shadow-[0_40px_100px_-20px_rgba(38,29,34,0.3)]">
-                    {activeTab === TAB_CAMERA ? (
-                        <div className="relative aspect-video bg-neutral-900 rounded-[2rem] overflow-hidden">
-                            <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover opacity-80" />
-                            <canvas ref={canvasRef} className="hidden" />
-                            
-                            {/* Scanning Overlay */}
-                            <div className="absolute inset-0 border-[40px] border-transparent group-hover:border-sakura/5 transition-all pointer-events-none"></div>
-                            <motion.div 
-                                animate={{ top: ["0%", "100%", "0%"] }}
-                                transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-                                className="absolute left-0 w-full h-1 bg-sakura/30 blur-sm z-10"
-                            ></motion.div>
-
-                            {!stream && (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center text-white/20">
-                                    <VideoOff size={64} strokeWidth={1} className="mb-6" />
-                                    <button onClick={startCamera} className="btn-premium !bg-sakura">Initialize Optics</button>
-                                </div>
-                            )}
-
-                            {stream && (
-                                <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-8">
-                                    <button 
-                                        onClick={captureAndDetect}
-                                        disabled={loading}
-                                        className="w-20 h-20 rounded-full bg-white border-8 border-sakura/20 flex items-center justify-center shadow-2xl hover:scale-110 active:scale-90 transition-all duration-500"
-                                    >
-                                        {loading ? <Loader2 className="animate-spin text-sakura" size={32} /> : <div className="w-12 h-12 rounded-full bg-sakura" />}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={captureAndDetect}
+                    disabled={!cameraActive || loading}
+                    className="btn-primary"
+                  >
+                    {loading ? (
+                      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     ) : (
-                        <div className="bg-white rounded-[2rem] p-6">
-                            <div className="relative aspect-video bg-white rounded-2xl overflow-hidden border-4 border-ink">
-                                <canvas 
-                                    ref={drawCanvasRef}
-                                    onMouseDown={startDrawing}
-                                    onMouseMove={draw}
-                                    onMouseUp={stopDrawing}
-                                    onMouseLeave={stopDrawing}
-                                    onTouchStart={startDrawing}
-                                    onTouchMove={draw}
-                                    onTouchEnd={stopDrawing}
-                                    className="w-full h-full cursor-crosshair touch-none"
-                                />
-                            </div>
-                            
-                            <div className="flex flex-wrap items-center justify-between gap-4 mt-6 p-4 bg-ink/5 rounded-2xl">
-                                <div className="flex items-center gap-3">
-                                    <button 
-                                        type="button"
-                                        onClick={() => setTool("pencil")}
-                                        className={`p-3 rounded-xl flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest transition-all ${tool === "pencil" ? "bg-ink text-white" : "text-ink/60 hover:bg-ink/5"}`}
-                                    >
-                                        <Pencil size={14} /> Pencil
-                                    </button>
-                                    <button 
-                                        type="button"
-                                        onClick={() => setTool("eraser")}
-                                        className={`p-3 rounded-xl flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest transition-all ${tool === "eraser" ? "bg-ink text-white" : "text-ink/60 hover:bg-ink/5"}`}
-                                    >
-                                        <Eraser size={14} /> Eraser
-                                    </button>
-                                    <button 
-                                        type="button"
-                                        onClick={clearCanvas}
-                                        className="p-3 rounded-xl flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest text-rose-500 hover:bg-rose-500/10 transition-all"
-                                    >
-                                        <Trash2 size={14} /> Clear
-                                    </button>
-                                </div>
-                                
-                                <div className="flex items-center gap-4">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[10px] font-black text-ink/40 uppercase tracking-widest">Size</span>
-                                        <input 
-                                            type="range" 
-                                            min="2" 
-                                            max="20" 
-                                            value={brushSize} 
-                                            onChange={(e) => setBrushSize(parseInt(e.target.value))}
-                                            className="w-20 accent-ink cursor-pointer"
-                                        />
-                                        <span className="text-xs font-black text-ink w-8">{brushSize}px</span>
-                                    </div>
-
-                                    <div className="flex items-center gap-1.5">
-                                        {["#1E1A1D", "#E05A47", "#3B82F6", "#10B981"].map((c) => (
-                                            <button 
-                                                key={c}
-                                                type="button"
-                                                onClick={() => { setBrushColor(c); setTool("pencil"); }}
-                                                className={`w-6 h-6 rounded-full border-2 transition-all ${brushColor === c && tool === "pencil" ? "border-sakura scale-110" : "border-transparent"}`}
-                                                style={{ backgroundColor: c }}
-                                            />
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <button 
-                                    type="button"
-                                    onClick={analyzeDrawing}
-                                    disabled={loading}
-                                    className="btn-premium !bg-sakura !py-3 !px-6 text-xs flex items-center gap-2"
-                                >
-                                    {loading ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
-                                    Analyze
-                                </button>
-                            </div>
-                        </div>
+                      <Camera size={16} aria-hidden="true" />
                     )}
+                    Capture & translate
+                  </button>
+                  <label className="btn-secondary cursor-pointer">
+                    <Upload size={16} aria-hidden="true" />
+                    Upload photo
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleUploadFile}
+                    />
+                  </label>
+                  {cameraActive && (
+                    <button type="button" onClick={stopCamera} className="btn-secondary">
+                      Stop camera
+                    </button>
+                  )}
                 </div>
-                
-                <div className="mt-12 flex items-center gap-6 opacity-20">
-                    <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Scan size={14}/> Auto-Detection</div>
-                    <div className="w-1 h-1 rounded-full bg-ink"></div>
-                    <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Cpu size={14}/> Neural Link</div>
-                    <div className="w-1 h-1 rounded-full bg-ink"></div>
-                    <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Box size={14}/> Reality Mapping</div>
+              </>
+            ) : (
+              <>
+                <div className="border-2 border-slate-300 rounded-2xl overflow-hidden bg-white">
+                  <canvas
+                    ref={drawCanvasRef}
+                    onMouseDown={startDrawing}
+                    onMouseMove={draw}
+                    onMouseUp={stopDrawing}
+                    onMouseLeave={stopDrawing}
+                    onTouchStart={startDrawing}
+                    onTouchMove={draw}
+                    onTouchEnd={stopDrawing}
+                    aria-label="Drawing canvas"
+                    className="w-full aspect-video cursor-crosshair touch-none"
+                  />
                 </div>
-            </div>
 
-            {/* RESULTS AREA */}
-            <div className="lg:col-span-5 space-y-8">
-                <AnimatePresence mode="wait">
-                    {!results ? (
-                        <motion.div 
-                            key="waiting"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="glass-card !border-dashed !border-ink/20 flex flex-col items-center justify-center py-32 text-ink/20"
-                        >
-                            <Activity size={48} strokeWidth={1} className="mb-6 opacity-40 animate-pulse" />
-                            <p className="text-[10px] font-black uppercase tracking-[0.4em]">Waiting for Sensor Input</p>
-                        </motion.div>
-                    ) : (
-                        <motion.div 
-                            key="results"
-                            initial={{ opacity: 0, x: 40 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            className="space-y-8"
-                        >
-                            <div className="flex items-center justify-between mb-4">
-                                <h3 className="text-[10px] font-black text-sakura uppercase tracking-[0.3em] flex items-center gap-3">
-                                    <Zap size={14} strokeWidth={3} fill="currentColor" /> Intelligence Found
-                                </h3>
-                                <span className="text-[10px] font-black text-ink/20 uppercase tracking-widest">{(results.detectedObjects || []).length} Entities</span>
-                            </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTool("pencil")}
+                      className={tool === "pencil" ? "btn-primary !py-2" : "btn-secondary !py-2"}
+                    >
+                      <Pencil size={15} aria-hidden="true" />
+                      Pencil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTool("eraser")}
+                      className={tool === "eraser" ? "btn-primary !py-2" : "btn-secondary !py-2"}
+                    >
+                      <Eraser size={15} aria-hidden="true" />
+                      Eraser
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearCanvas}
+                      className="btn-secondary !py-2 text-rose-700"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                      Clear
+                    </button>
+                  </div>
 
-                            {results.encouragement && (
-                                <motion.div 
-                                    initial={{ opacity: 0, y: 10 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    className="p-6 bg-sakura/10 text-sakura border-2 border-sakura/20 rounded-2xl font-black text-xs uppercase tracking-widest text-center"
-                                >
-                                    ✨ {results.encouragement}
-                                </motion.div>
-                            )}
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="brush-size" className="text-xs font-medium text-slate-600">
+                      Size {brushSize}px
+                    </label>
+                    <input
+                      id="brush-size"
+                      type="range"
+                      min="2"
+                      max="20"
+                      value={brushSize}
+                      onChange={(e) => setBrushSize(Number(e.target.value))}
+                      className="w-24 accent-indigo-600"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      {["#0f172a", "#4f46e5", "#059669", "#dc2626"].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => {
+                            setBrushColor(c);
+                            setTool("pencil");
+                          }}
+                          aria-label={`Select brush color ${c}`}
+                          className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                            brushColor === c && tool === "pencil"
+                              ? "border-slate-900 scale-110"
+                              : "border-transparent"
+                          }`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
 
-                            {(results.detectedObjects || []).map((obj, i) => (
-                                <motion.div 
-                                    key={i} 
-                                    initial={{ opacity: 0, y: 20 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: i * 0.1 }}
-                                    className="glass-card !p-10 !rounded-[2.5rem] relative overflow-hidden"
-                                >
-                                    <div className="flex justify-between items-start mb-10 border-b border-ink/5 pb-6">
-                                        <div>
-                                            <span className="text-[10px] font-black text-sakura uppercase tracking-widest mb-2 block">Source Object</span>
-                                            <h4 className="text-4xl font-black text-ink uppercase tracking-tighter">{obj.objectName}</h4>
-                                        </div>
-                                        <div className="w-14 h-14 rounded-2xl bg-ink text-white flex items-center justify-center shadow-2xl shadow-ink/10">
-                                            <Sparkles size={24} strokeWidth={2.5} />
-                                        </div>
-                                    </div>
-                                    
-                                    <div className="space-y-8">
-                                        <div className="p-8 bg-ink text-white rounded-[1.5rem]">
-                                            <span className="text-[10px] font-black text-sakura uppercase tracking-widest mb-4 block">Neural Translation</span>
-                                            <p className="text-xl font-black tracking-tight">{obj.translations}</p>
-                                        </div>
-                                        
-                                        <div className="space-y-2">
-                                            <span className="text-[10px] font-black text-ink/20 uppercase tracking-widest mb-2 block">Linguistic Context</span>
-                                            <p className="text-lg text-ink font-bold leading-tight italic">"{obj.example || obj.exampleSentence}"</p>
-                                        </div>
-                                    </div>
-                                </motion.div>
-                            ))}
-                        </motion.div>
-                    )
-                    }
-                </AnimatePresence>
-            </div>
+                <button
+                  type="button"
+                  onClick={analyzeDrawing}
+                  disabled={loading}
+                  className="btn-primary w-full sm:w-auto"
+                >
+                  {loading ? (
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  ) : null}
+                  Analyze sketch
+                </button>
+              </>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700"
+              >
+                {error}
+              </div>
+            )}
+          </div>
+
+          {/* Results Panel */}
+          <div className="lg:col-span-5 space-y-4">
+            {loading && (
+              <div className="card text-center py-12 space-y-3">
+                <Loader2
+                  size={28}
+                  className="text-indigo-600 animate-spin mx-auto"
+                  aria-hidden="true"
+                />
+                <p className="text-sm text-slate-600">Analyzing image with Gemini...</p>
+              </div>
+            )}
+
+            {!loading && !results && (
+              <div className="card text-center py-12 space-y-2 border-dashed border-slate-300">
+                <Camera size={28} className="text-slate-400 mx-auto" aria-hidden="true" />
+                <p className="text-sm font-medium text-slate-700">No scan results yet</p>
+                <p className="text-sm text-slate-500">
+                  Capture a photo, upload an image, or draw a sketch to translate it.
+                </p>
+              </div>
+            )}
+
+            {!loading && results && (
+              <div className="space-y-4">
+                {results.encouragement && (
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm font-medium text-emerald-900">
+                    {results.encouragement}
+                  </div>
+                )}
+
+                {(results.detectedObjects || []).map((obj, idx) => (
+                  <div key={idx} className="card space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          {obj.objectName}
+                        </div>
+                        <h2 className="text-2xl font-bold text-indigo-700 mt-0.5">
+                          {obj.targetWord || obj.objectName}
+                        </h2>
+                        {obj.pronunciation && (
+                          <div className="text-sm text-slate-600">/{obj.pronunciation}/</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => speak(obj.targetWord || obj.objectName)}
+                        className="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 cursor-pointer shrink-0"
+                        aria-label={`Listen to ${obj.targetWord || obj.objectName}`}
+                      >
+                        <Volume2 size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {obj.hindiTranslation && (
+                      <div className="text-sm text-slate-700">
+                        <span className="font-semibold">Hindi: </span>
+                        {obj.hindiTranslation}
+                      </div>
+                    )}
+
+                    {obj.example && (
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-sm">
+                        <div className="font-semibold text-slate-900">{obj.example}</div>
+                        {obj.exampleTranslation && (
+                          <div className="text-slate-600">{obj.exampleTranslation}</div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quick Quiz Question returned by backend JSON */}
+                    {obj.quiz?.question && Array.isArray(obj.quiz.options) && (
+                      <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                        <div className="text-xs font-bold uppercase tracking-wide text-indigo-700">
+                          Quick Quiz
+                        </div>
+                        <p className="text-sm font-semibold text-slate-900">{obj.quiz.question}</p>
+                        <div className="space-y-2">
+                          {obj.quiz.options.map((opt) => {
+                            const chosen = quizAnswers[idx] === opt;
+                            const answered = quizAnswers[idx] !== undefined;
+                            const correct = opt === obj.quiz.correctAnswer;
+                            let style = "bg-white border-slate-300 text-slate-800 hover:bg-slate-50";
+                            if (answered) {
+                              if (correct) {
+                                style = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold";
+                              } else if (chosen) {
+                                style = "bg-rose-50 border-rose-500 text-rose-900 font-semibold";
+                              } else {
+                                style = "bg-slate-50 border-slate-200 text-slate-500";
+                              }
+                            }
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={answered}
+                                onClick={() =>
+                                  setQuizAnswers((prev) => ({ ...prev, [idx]: opt }))
+                                }
+                                className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-sm flex items-center justify-between gap-2 transition cursor-pointer disabled:cursor-default ${style}`}
+                              >
+                                <span>{opt}</span>
+                                {answered && correct && (
+                                  <CheckCircle2
+                                    size={16}
+                                    className="text-emerald-600 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {answered && chosen && !correct && (
+                                  <XCircle
+                                    size={16}
+                                    className="text-rose-600 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-
       </div>
     </div>
   );

@@ -1,227 +1,318 @@
 import { useState, useEffect, useCallback } from "react";
-import axios from "axios";
-import { Layers, ChevronRight, RotateCw, RefreshCw, Zap, Sparkles, Languages } from "lucide-react";
+import { RotateCw, RefreshCw, Volume2, ArrowLeft, ArrowRight } from "lucide-react";
 import { toast } from "react-toastify";
-import { motion, AnimatePresence } from "framer-motion";
-
-import { calculateNextReview } from "../utils/srs";
+import { api, getApiError } from "../utils/api";
+import { useAuth } from "../context/AuthContext";
+import LanguageSwitcher from "../components/LanguageSwitcher";
+import { LoadingState, ErrorState, EmptyState } from "../components/StateViews";
 
 function Flashcards() {
+  const { user, targetLanguage, syncStats } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   const [cards, setCards] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
-  const [targetLanguage, setTargetLanguage] = useState(
-    () => localStorage.getItem("targetLanguage") || "Spanish"
-  );
 
-  const fetchCards = useCallback(async (lang) => {
+  const fetchCards = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
-
-      const res = await axios.get(
-        `${import.meta.env.VITE_BACKEND_URL}/api/features/flashcards?lang=${lang}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/api/features/flashcards?lang=${encodeURIComponent(targetLanguage)}`
       );
-      if (res.data.success) {
-        setCards(res.data.data);
+      if (res.data?.success) {
+        setCards(res.data.data || []);
         setCurrentIndex(0);
         setIsFlipped(false);
       }
-    } catch (error) {
-      toast.error("Failed to load flashcards.");
+    } catch (err) {
+      setError(getApiError(err, "Could not load flashcards."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [targetLanguage]);
 
   useEffect(() => {
-    fetchCards(targetLanguage);
-  }, [targetLanguage, fetchCards]);
+    fetchCards();
+  }, [fetchCards]);
 
   const handleRegenerate = async () => {
     setRegenerating(true);
     try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
-
-      await axios.delete(
-        `${import.meta.env.VITE_BACKEND_URL}/api/features/refresh?lang=${targetLanguage}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      await fetchCards(targetLanguage);
-      toast.success("Intelligence re-mapped.");
-    } catch (error) {
-      toast.error("Regeneration failed.");
+      await api.delete(`/api/features/refresh?lang=${encodeURIComponent(targetLanguage)}`);
+      await fetchCards();
+      toast.success("Flashcards refreshed.");
+    } catch (err) {
+      toast.error(getApiError(err, "Only admins can refresh cached content."));
     } finally {
       setRegenerating(false);
     }
   };
 
-  const submitSRS = async (quality) => {
-    const card = cards[currentIndex];
-    const srsData = calculateNextReview(
-      quality, 
-      card.repetitions || 0, 
-      card.easeFactor || 2.5, 
-      card.interval || 0
-    );
+  const handlePrev = useCallback(() => {
+    if (cards.length <= 1) return;
+    setIsFlipped(false);
+    setCurrentIndex((prev) => (prev - 1 + cards.length) % cards.length);
+  }, [cards.length]);
 
-    try {
-      const userInfoStr = localStorage.getItem("userInfo");
-      const token = userInfoStr ? JSON.parse(userInfoStr).token : null;
+  const handleNext = useCallback(() => {
+    if (cards.length <= 1) return;
+    setIsFlipped(false);
+    setCurrentIndex((prev) => (prev + 1) % cards.length);
+  }, [cards.length]);
 
-      await axios.post(
-        `${import.meta.env.VITE_BACKEND_URL}/api/features/flashcards/review`,
-        { cardId: card._id, ...srsData },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      
-      handleNext();
-      toast.success(quality >= 3 ? "Neural connection strengthened." : "Memory node scheduled for retry.");
-    } catch (error) {
-      console.error("SRS Update Failed", error);
+  const submitSRS = useCallback(
+    async (quality) => {
+      const card = cards[currentIndex];
+      if (!card || submitting) return;
+
+      setSubmitting(true);
+      try {
+        // SM-2 schedule is validated and computed strictly on the server
+        const res = await api.post("/api/features/flashcards/review", {
+          cardId: card._id,
+          quality,
+        });
+        if (res.data?.success && res.data.data) {
+          const updated = res.data.data;
+          setCards((prev) =>
+            prev.map((c, idx) =>
+              idx === currentIndex
+                ? {
+                    ...c,
+                    repetitions: updated.repetitions,
+                    easeFactor: updated.easeFactor,
+                    interval: updated.interval,
+                    nextReviewDate: updated.nextReviewDate,
+                    status: updated.status,
+                  }
+                : c
+            )
+          );
+          syncStats({
+            totalXP: updated.totalXP,
+            streak: updated.currentStreak,
+          });
+          toast.success(
+            quality >= 3
+              ? `Saved! Next review in ${updated.interval} ${updated.interval === 1 ? "day" : "days"}.`
+              : "Scheduled to review again in 1 day."
+          );
+          handleNext();
+        }
+      } catch (err) {
+        toast.error(getApiError(err, "Could not save review."));
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [cards, currentIndex, submitting, syncStats, handleNext]
+  );
+
+  // Keyboard support: Space/Enter flip, 1/2/3 rate, ArrowLeft/ArrowRight navigate
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!cards.length) return;
+
+      if (e.key === " " || e.key === "Enter") {
+        if (tag !== "BUTTON") {
+          e.preventDefault();
+          setIsFlipped((prev) => !prev);
+        }
+      } else if (e.key === "1") {
+        submitSRS(1);
+      } else if (e.key === "2") {
+        submitSRS(3);
+      } else if (e.key === "3") {
+        submitSRS(5);
+      } else if (e.key === "ArrowLeft") {
+        handlePrev();
+      } else if (e.key === "ArrowRight") {
+        handleNext();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cards.length, submitSRS, handlePrev, handleNext]);
+
+  const speak = (text, e) => {
+    e?.stopPropagation();
+    if ("speechSynthesis" in window && text) {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
     }
   };
 
-  const handleNext = () => {
-    setIsFlipped(false);
-    setTimeout(() => {
-      if (cards.length > 1) {
-        setCurrentIndex((prev) => (prev + 1) % cards.length);
-      }
-    }, 150);
-  };
-
-  if (loading)
+  if (loading) return <LoadingState message={`Loading ${targetLanguage} flashcards...`} />;
+  if (error) return <ErrorState message={error} onRetry={fetchCards} />;
+  if (!cards.length) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-washi">
-        <div className="relative">
-            <Layers size={48} className="text-sakura animate-pulse" />
-            <div className="absolute inset-0 bg-sakura/20 blur-2xl rounded-full"></div>
-        </div>
-        <p className="mt-8 text-ink font-black uppercase tracking-[0.3em] text-[10px]">Assembling Neural Cards...</p>
+      <div className="page-shell">
+        <EmptyState
+          title="No flashcards yet"
+          message={`No flashcards were found for ${targetLanguage}.`}
+          action={
+            <button type="button" onClick={fetchCards} className="btn-primary">
+              Retry
+            </button>
+          }
+        />
       </div>
     );
-
-  if (!cards.length)
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-washi">
-        <p className="text-ink/40 font-black uppercase tracking-widest">No Intelligence Nodes Available.</p>
-      </div>
-    );
+  }
 
   const currentCard = cards[currentIndex];
 
   return (
-    <div className="min-h-screen bg-washi pt-40 pb-32 flex flex-col items-center">
-      <div className="container-premium max-w-4xl text-center">
-        
-        <div className="flex flex-col items-center mb-16">
-            <div className="flex items-center gap-3 mb-6">
-                <span className="pill-badge text-sakura border-sakura">Vocabulary Lab</span>
-                <span className="text-ink/20 font-black">/</span>
-                <span className="text-[10px] font-black text-ink uppercase tracking-widest">{targetLanguage} Synthesis</span>
-            </div>
-            <h1 className="text-5xl md:text-7xl font-black text-ink tracking-tighter leading-none mb-6 uppercase">Flash <span className="text-sakura italic">Cards.</span></h1>
-            <div className="flex items-center gap-4">
-                <span className="text-[10px] font-black text-ink/20 uppercase tracking-widest">Node {currentIndex + 1} of {cards.length}</span>
-                <div className="w-1.5 h-1.5 rounded-full bg-ink/10"></div>
-                <button
-                    onClick={handleRegenerate}
-                    disabled={regenerating}
-                    className="flex items-center gap-2 text-[10px] font-black text-sakura uppercase tracking-widest hover:opacity-70 transition-opacity"
-                >
-                    <RefreshCw size={12} strokeWidth={3} className={regenerating ? "animate-spin" : ""} />
-                    {regenerating ? "Regenerating..." : "Reload AI Content"}
-                </button>
-            </div>
-        </div>
+    <div className="page-shell">
+      <div className="page-container max-w-2xl space-y-6">
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold text-slate-900">Flashcards</h1>
+            <p className="text-sm text-slate-600">
+              Card {currentIndex + 1} of {cards.length} · Server-side SM-2 scheduling
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <LanguageSwitcher id="flashcards-language-switcher" />
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleRegenerate}
+                disabled={regenerating}
+                className="btn-secondary"
+              >
+                <RefreshCw
+                  size={16}
+                  className={regenerating ? "animate-spin" : ""}
+                  aria-hidden="true"
+                />
+                Refresh
+              </button>
+            )}
+          </div>
+        </header>
 
-        {/* Card Container */}
-        <div
-            className="w-full max-w-xl aspect-[4/3] relative cursor-pointer group"
-            style={{ perspective: "2000px" }}
-            onClick={() => setIsFlipped(!isFlipped)}
+        {/* Accessible Flip Card */}
+        <button
+          type="button"
+          onClick={() => setIsFlipped((prev) => !prev)}
+          aria-label={isFlipped ? "Show front of flashcard" : "Show back of flashcard"}
+          aria-pressed={isFlipped}
+          className={`w-full min-h-[280px] sm:min-h-[320px] rounded-3xl border-2 p-8 flex flex-col items-center justify-center text-center gap-4 shadow-sm transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+            isFlipped
+              ? "bg-indigo-600 border-indigo-600 text-white"
+              : "bg-white border-slate-200 hover:border-indigo-300 text-slate-900"
+          }`}
         >
-            <motion.div
-                className="w-full h-full relative preserve-3d"
-                initial={false}
-                animate={{ rotateY: isFlipped ? 180 : 0 }}
-                transition={{ type: "spring", stiffness: 260, damping: 20 }}
-                style={{ transformStyle: "preserve-3d" }}
-            >
-                {/* Front */}
-                <div
-                    className="absolute inset-0 backface-hidden glass-card !p-16 !rounded-[3rem] flex flex-col items-center justify-center border-4 border-ink shadow-2xl shadow-ink/20 bg-white"
-                    style={{ backfaceVisibility: "hidden" }}
-                >
-                    <div className="absolute top-10 left-10 flex items-center gap-3 text-ink/20">
-                        <Languages size={20} strokeWidth={2.5} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em]">{targetLanguage} Protocol</span>
-                    </div>
-                    
-                    <h2 className="text-6xl md:text-8xl font-black text-ink tracking-tighter text-center leading-none">
-                        {currentCard.word}
-                    </h2>
-                    
-                    <div className="absolute bottom-10 flex items-center gap-3 text-ink/20 animate-bounce">
-                        <RotateCw size={14} strokeWidth={3} />
-                        <span className="text-[10px] font-black uppercase tracking-widest">Audit Logic</span>
-                    </div>
-                </div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide opacity-80">
+            <span>{isFlipped ? "Meaning" : targetLanguage}</span>
+            {currentCard.category && (
+              <>
+                <span>•</span>
+                <span>{currentCard.category}</span>
+              </>
+            )}
+          </div>
 
-                {/* Back */}
-                <div
-                    className="absolute inset-0 backface-hidden glass-card !p-16 !rounded-[3rem] flex flex-col items-center justify-center border-4 border-sakura shadow-2xl shadow-sakura/20 bg-ink"
-                    style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
-                >
-                    <div className="absolute top-10 left-10 flex items-center gap-3 text-sakura/40">
-                        <Sparkles size={20} strokeWidth={2.5} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em]">Neural Output</span>
-                    </div>
-                    
-                    <h2 className="text-5xl md:text-7xl font-black text-sakura tracking-tighter text-center leading-tight mb-4">
-                        {currentCard.translation}
-                    </h2>
-                    
-                    {currentCard.pronunciation && (
-                        <p className="text-xl font-bold text-white/40 italic">
-                            / {currentCard.pronunciation} /
-                        </p>
-                    )}
-                </div>
-            </motion.div>
+          <div className="text-3xl sm:text-5xl font-bold break-words max-w-full">
+            {isFlipped ? currentCard.translation : currentCard.word}
+          </div>
+
+          {currentCard.pronunciation && (
+            <div className={`text-sm ${isFlipped ? "text-indigo-100" : "text-slate-600"}`}>
+              /{currentCard.pronunciation}/
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-2 text-xs font-medium opacity-80">
+            <RotateCw size={14} aria-hidden="true" />
+            <span>Click or press Space to flip</span>
+          </div>
+        </button>
+
+        {/* Audio & Nav Row */}
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handlePrev}
+            className="btn-secondary !py-2 !px-3.5"
+            aria-label="Previous card"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            Prev
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => speak(currentCard.word, e)}
+            className="btn-secondary !py-2 !px-4"
+            aria-label="Listen to pronunciation"
+          >
+            <Volume2 size={16} aria-hidden="true" />
+            Listen
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNext}
+            className="btn-secondary !py-2 !px-3.5"
+            aria-label="Next card"
+          >
+            Next
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
         </div>
 
-        <div className="mt-16 w-full max-w-xl grid grid-cols-3 gap-6">
-            <button
-                onClick={() => submitSRS(1)}
-                className="btn-premium-outline !py-6 text-lg !text-rose-500 !border-rose-500 hover:!bg-rose-500 hover:!text-white"
-            >
-                Hard
-            </button>
-            <button
-                onClick={() => submitSRS(3)}
-                className="btn-premium-outline !py-6 text-lg !text-amber-500 !border-amber-500 hover:!bg-amber-500 hover:!text-white"
-            >
-                Good
-            </button>
-            <button
-                onClick={() => submitSRS(5)}
-                className="btn-premium !py-6 text-lg !bg-emerald-600 hover:!bg-emerald-700"
-            >
-                Easy
-            </button>
-        </div>
+        {/* SM-2 Rating Controls */}
+        <div className="card space-y-3">
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-semibold text-slate-800">How well did you remember it?</span>
+            <span className="text-xs text-slate-500">
+              Reps: {currentCard.repetitions || 0} · Ease:{" "}
+              {Number(currentCard.easeFactor || 2.5).toFixed(2)}
+            </span>
+          </div>
 
-        <div className="mt-12 flex items-center justify-center gap-8 opacity-20">
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Zap size={14}/> Fast Mastery</div>
-            <div className="w-1.5 h-1.5 rounded-full bg-ink"></div>
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-ink"><Languages size={14}/> Dialect Logic</div>
+          <div className="grid grid-cols-3 gap-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitSRS(1)}
+              className="py-3 px-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              <div>Hard (1)</div>
+              <div className="text-xs font-normal">Retry in 1d</div>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitSRS(3)}
+              className="py-3 px-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              <div>Good (2)</div>
+              <div className="text-xs font-normal">Normal step</div>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitSRS(5)}
+              className="py-3 px-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              <div>Easy (3)</div>
+              <div className="text-xs font-normal">Longer gap</div>
+            </button>
+          </div>
+          <p className="text-xs text-slate-500 text-center">
+            Keyboard shortcuts: Space to flip · 1 Hard · 2 Good · 3 Easy · Arrow keys to move
+          </p>
         </div>
       </div>
     </div>
