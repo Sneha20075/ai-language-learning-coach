@@ -1,181 +1,135 @@
 @import "tailwindcss";
 
 @theme {
-  /* Duolingo + ChatGPT Inspired Premium Palette */
-  --color-primary: #58cc02; /* Duolingo Green */
-  --color-primary-light: #89e219;
-  --color-primary-dark: #46a302;
-  
-  --color-chat-user: #10a37f; /* ChatGPT Teal */
-  --color-chat-ai: #f7f7f8;
-  
-  --color-bg: #f7f9fa; /* Light clean bg */
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-soft: #eef2ff;
+  --color-accent: #059669;
+  --color-accent-soft: #ecfdf5;
+  --color-bg: #f8fafc;
   --color-surface: #ffffff;
-  
-  --color-text: #3c3c3c;
-  --color-text-sec: #777777;
-  --color-border: #e5e5e5;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-border: #e2e8f0;
 
-  --font-main: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 @layer base {
-  body {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
     background-color: var(--color-bg);
     color: var(--color-text);
-    line-height: 1.6;
-    font-family: var(--font-main);
     -webkit-font-smoothing: antialiased;
   }
-  
-  h1, h2, h3, h4 {
-    font-family: var(--font-display);
-    font-weight: 800;
-    color: #1a1a1a;
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--color-text);
+    letter-spacing: -0.02em;
   }
 }
 
 @layer components {
-  /* Premium Soft Cards */
-  .glass-card {
-    @apply bg-white rounded-3xl p-6 md:p-8 shadow-[0_8px_24px_rgba(149,157,165,0.1)] border border-gray-100 transition-all duration-300;
-  }
-  .glass-card:hover {
-    @apply -translate-y-1 shadow-[0_12px_32px_rgba(149,157,165,0.15)];
+  .page-shell {
+    @apply min-h-[calc(100vh-4rem)] py-8 sm:py-10 px-4 sm:px-6 lg:px-8;
   }
 
-  /* Interactive Elements - Duolingo Style */
-  .btn-premium {
-    @apply px-8 py-4 rounded-2xl font-bold uppercase tracking-wide text-sm
-    bg-[#58cc02] text-white transition-all duration-200 
-    hover:bg-[#46a302] hover:-translate-y-1
-    inline-flex items-center justify-center gap-2 relative;
-    box-shadow: 0 4px 0 0 #46a302;
-  }
-  .btn-premium:active {
-    box-shadow: 0 0px 0 0 #46a302;
-    transform: translateY(4px);
-  }
-  
-  .btn-premium-outline {
-    @apply px-8 py-4 rounded-2xl font-bold uppercase tracking-wide text-sm
-    border-2 border-[#e5e5e5] text-gray-500 bg-white transition-all duration-200 
-    hover:bg-gray-50 hover:-translate-y-1 inline-flex items-center justify-center gap-2 relative;
-    box-shadow: 0 4px 0 0 #e5e5e5;
-  }
-  .btn-premium-outline:active {
-    box-shadow: 0 0px 0 0 #e5e5e5;
-    transform: translateY(4px);
+  .page-container {
+    @apply max-w-6xl mx-auto w-full;
   }
 
-  /* Containers */
-  .container-premium {
-    @apply max-w-6xl mx-auto px-4 lg:px-8;
+  .card {
+    @apply bg-white border border-slate-200 rounded-2xl p-6 shadow-sm;
   }
 
-  /* Specialized UI Blocks */
-  .pill-badge {
-    @apply px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider text-white bg-[#58cc02];
+  .card-hover {
+    @apply bg-white border border-slate-200 rounded-2xl p-6 shadow-sm transition hover:border-indigo-300 hover:shadow-md;
   }
 
-  .nav-glass {
-    @apply fixed top-0 left-0 w-full z-50 bg-white/90 backdrop-blur-md border-b border-gray-200;
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-semibold transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  }
+
+  .btn-accent {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold transition hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  }
+
+  .input-field {
+    @apply w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition;
+  }
+
+  .label-text {
+    @apply block text-sm font-medium text-slate-700 mb-1.5;
+  }
+
+  .badge-primary {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold;
+  }
+
+  .badge-accent {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold;
   }
 }
 
-/* Animations */
-@keyframes float {
-  0% { transform: translateY(0px); }
-  50% { transform: translateY(-8px); }
-  100% { transform: translateY(0px); }
-}
-
-.animate-float {
-  animation: float 3s ease-in-out infinite;
-}
-
-.reveal-up {
-  animation: revealUp 0.6s ease-out forwards;
-}
-
-@keyframes revealUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Voice Wave Animation */
+/* Voice indicator bars */
 .voice-wave-container {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 40px;
+  gap: 3px;
+  height: 24px;
 }
 
 .voice-bar {
-  width: 4px;
-  height: 8px;
-  background-color: var(--color-primary);
-  border-radius: 4px;
-  animation: voice-pulse 1.2s ease-in-out infinite;
+  width: 3px;
+  height: 6px;
+  background-color: #4f46e5;
+  border-radius: 9999px;
+  animation: voice-pulse 1s ease-in-out infinite;
 }
 
 @keyframes voice-pulse {
-  0%, 100% { height: 8px; opacity: 0.3; }
-  50% { height: 32px; opacity: 1; }
+  0%, 100% { height: 6px; opacity: 0.4; }
+  50% { height: 22px; opacity: 1; }
 }
 
-.voice-bar:nth-child(1) { animation-delay: 0.1s; }
-.voice-bar:nth-child(2) { animation-delay: 0.2s; }
-.voice-bar:nth-child(3) { animation-delay: 0.3s; }
-.voice-bar:nth-child(4) { animation-delay: 0.4s; }
-.voice-bar:nth-child(5) { animation-delay: 0.5s; }
-.voice-bar:nth-child(6) { animation-delay: 0.6s; }
-.voice-bar:nth-child(7) { animation-delay: 0.7s; }
-.voice-bar:nth-child(8) { animation-delay: 0.8s; }
+.voice-bar:nth-child(2) { animation-delay: 0.1s; }
+.voice-bar:nth-child(3) { animation-delay: 0.2s; }
+.voice-bar:nth-child(4) { animation-delay: 0.3s; }
+.voice-bar:nth-child(5) { animation-delay: 0.4s; }
 
-/* Markdown Typography for AI Responses */
-.prose {
-  @apply max-w-none;
-}
-.prose h1, .prose h2, .prose h3 {
-  @apply text-gray-800 font-bold mb-4 mt-6;
-}
-.prose p {
-  @apply text-[15px] text-gray-700 mb-4 leading-relaxed;
-}
-.prose strong {
-  @apply font-bold text-gray-900;
-}
-.prose ul {
-  @apply space-y-2 mb-4 pl-4;
-}
-.prose li {
-  @apply text-[15px] text-gray-700 list-disc pl-2;
-}
-.prose blockquote {
-  @apply border-l-4 border-gray-300 pl-4 py-1 my-4 italic text-gray-600 bg-gray-50 rounded-r-md;
-}
-
-/* Custom Scrollbar */
+/* Scrollbar polish */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
-  border-radius: 10px;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
-}
-
-.scroll-hide::-webkit-scrollbar {
-  display: none;
-}
-.scroll-hide {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
 }
