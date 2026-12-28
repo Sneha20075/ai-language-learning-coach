@@ -1,143 +1,219 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { generateJSON, formatGeminiError } = require('../services/geminiService');
+const { recordLearningActivity } = require('../utils/progressHelper');
+const { isValidImageMimeType, sanitizeString, validateLanguage } = require('../utils/validation');
 
-const detectObject = async (req, res) => {
-  const { imageBase64, imageMimeType, targetLanguage = 'English' } = req.body;
-
+const detectObjects = async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(400).json({ success: false, message: "Gemini API Key is missing in .env" });
+    const { imageBase64, imageMimeType = 'image/jpeg', targetLanguage = 'Spanish' } = req.body || {};
+
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ success: false, message: 'Image data is required.' });
+    }
+    if (imageBase64.length > 5_500_000) {
+      return res.status(400).json({ success: false, message: 'Image is too large (max 4MB).' });
+    }
+    if (!isValidImageMimeType(imageMimeType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported image format. Please use JPEG, PNG, WebP, or GIF.',
+      });
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const validLang = validateLanguage(targetLanguage, null);
+    if (!validLang) {
+      return res.status(400).json({ success: false, message: 'Unsupported target language.' });
+    }
 
-    const prompt = `
-You are the Visual Learning Lab of LinguaCoach AI. 
-Analyze this image and identify the main object(s). 
-Return the results in a structured format. For each object identified, follow this EXACT format:
-
-📷 Object Detected: [Object Name]
-🌐 Translations: EN -> [word] | HI -> [word] | ${targetLanguage.toUpperCase()} -> [word]
-📝 Example: [A short, natural example sentence using the word in ${targetLanguage}]
-❓ Quick Quiz: [Ask a simple question to test if the user understands the word]
-
-Rules:
-- Be encouraging and educational.
-- If multiple objects are seen, repeat the block for each.
-- Do not include any other text outside these blocks.
-`;
-
-    const contentParts = [
-      { text: prompt },
-      {
-        inlineData: {
-          data: imageBase64,
-          mimeType: imageMimeType || "image/jpeg"
-        }
+    const systemInstruction = `
+You are a visual vocabulary tutor for LinguaCoach.
+Identify up to 3 clearly visible real-world objects in the image.
+Return STRICT JSON matching this schema (no markdown, no extra text):
+{
+  "detectedObjects": [
+    {
+      "objectName": "Short English name of the object",
+      "targetWord": "Word in ${validLang}",
+      "hindiTranslation": "Hindi word (optional helpful gloss)",
+      "pronunciation": "Simple phonetic pronunciation guide",
+      "example": "A natural short sentence using the word in ${validLang}",
+      "exampleTranslation": "English translation of the example",
+      "quiz": {
+        "question": "A short multiple-choice question testing this word",
+        "options": ["Option A", "Option B", "Option C"],
+        "correctAnswer": "Exact matching option string"
       }
-    ];
+    }
+  ]
+}
+`.trim();
 
-    const result = await model.generateContent(contentParts);
-    const text = result.response.text();
-    console.log("[OBJECT DETECTION] AI Response:", text);
-
-    // More robust parsing
-    const objects = text.split(/📷 Object Detected:/i).filter(Boolean);
-    const formattedResults = objects.map(obj => {
-      const lines = obj.split('\n').map(l => l.trim()).filter(Boolean);
-      const objectName = lines[0] || "Unknown Object";
-      const translations = lines.find(l => l.includes('🌐 Translations:'))?.split('🌐 Translations:')[1]?.trim() || "No translations available";
-      const example = lines.find(l => l.includes('📝 Example:'))?.split('📝 Example:')[1]?.trim() || "No example provided";
-      const quiz = lines.find(l => l.includes('❓ Quick Quiz:'))?.split('❓ Quick Quiz:')[1]?.trim() || "No quiz available";
-
-      return {
-        objectName,
-        translations,
-        example,
-        quiz
-      };
+    const aiData = await generateJSON({
+      systemInstruction,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: `Identify the visible objects and teach their names in ${validLang}.` },
+            { inlineData: { data: imageBase64, mimeType: imageMimeType.toLowerCase() } },
+          ],
+        },
+      ],
     });
 
-    res.json({
+    const detectedObjects = Array.isArray(aiData.detectedObjects)
+      ? aiData.detectedObjects.slice(0, 3).map((obj) => ({
+          objectName: sanitizeString(obj.objectName, 80) || 'Object',
+          targetWord: sanitizeString(obj.targetWord, 120) || '',
+          hindiTranslation: sanitizeString(obj.hindiTranslation, 120) || '',
+          pronunciation: sanitizeString(obj.pronunciation, 120) || '',
+          example: sanitizeString(obj.example, 300) || '',
+          exampleTranslation: sanitizeString(obj.exampleTranslation, 300) || '',
+          quiz:
+            obj.quiz && obj.quiz.question && Array.isArray(obj.quiz.options) && obj.quiz.options.length >= 2
+              ? {
+                  question: sanitizeString(obj.quiz.question, 250),
+                  options: obj.quiz.options.map((o) => sanitizeString(String(o), 100)).filter(Boolean).slice(0, 4),
+                  correctAnswer: sanitizeString(obj.quiz.correctAnswer, 100),
+                }
+              : null,
+        }))
+      : [];
+
+    if (detectedObjects.length === 0) {
+      return res.status(422).json({
+        success: false,
+        message: 'Could not identify clear objects in this photo. Try a brighter, closer shot.',
+      });
+    }
+
+    if (req.user?.id) {
+      await recordLearningActivity({
+        userId: req.user.id,
+        targetLanguage: validLang,
+        xpEarned: 10,
+        statIncrements: { objectsDetected: detectedObjects.length },
+        skillUpdates: { vocabulary: 75 },
+        minutesStudied: 2,
+      });
+    }
+
+    return res.json({
       success: true,
-      data: {
-        detectedObjects: formattedResults,
-        rawText: text
-      }
+      data: { detectedObjects },
     });
-
   } catch (error) {
-    console.error("OBJECT DETECTION ERROR:", error);
-    res.status(500).json({ success: false, message: error.message });
+    const formatted = formatGeminiError(error);
+    return res.status(formatted.status).json({ success: false, message: formatted.message });
   }
 };
 
 const analyzeDrawing = async (req, res) => {
-    const { imageBase64, imageMimeType, targetLanguage = 'English' } = req.body;
-  
-    try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-  
-      const prompt = `
-  You are the "Sketch & Learn" coach for LinguaCoach AI. 
-  Identify what the user has drawn in this sketch.
-  
-  Provide:
-  1. An encouraging remark about the drawing.
-  2. The name of the object in English and ${targetLanguage}.
-  3. A short example sentence in ${targetLanguage}.
-  4. A quick quiz question.
-  
-  Format:
-  🎉 Encouragement: [Remark]
-  🎨 Guessed Object: [Name]
-  🌐 Target Word: [Word in ${targetLanguage}]
-  📝 Example: [Sentence]
-  ❓ Quiz: [Question]
-  `;
-  
-      const contentParts = [
-        { text: prompt },
-        {
-          inlineData: {
-            data: imageBase64,
-            mimeType: imageMimeType || "image/png"
-          }
-        }
-      ];
-  
-      const result = await model.generateContent(contentParts);
-      const text = result.response.text();
-      console.log("[DRAWING ANALYSIS] AI Response:", text);
-  
-      // Parse Drawing Result with more flexible regex
-      const encouragement = text.match(/🎉 Encouragement:\s*(.*)/i)?.[1]?.trim() || "Great effort!";
-      const guessedObject = text.match(/🎨 Guessed Object:\s*(.*)/i)?.[1]?.trim() || "Unknown";
-      const targetWord    = text.match(/🌐 Target Word:\s*(.*)/i)?.[1]?.trim() || "Unknown";
-      const exampleSentence = text.match(/📝 Example:\s*(.*)/i)?.[1]?.trim() || "No example available.";
-      const quiz          = text.match(/❓ Quiz:\s*(.*)/i)?.[1]?.trim() || "No quiz available.";
-  
-      res.json({
-        success: true,
-        data: {
-          detectedObjects: [
-            {
-              objectName: guessedObject,
-              translations: `${targetWord} (Guessed: ${guessedObject})`,
-              example: exampleSentence,
-              quiz: quiz
-            }
-          ],
-          encouragement
-        }
-      });
-  
-    } catch (error) {
-      res.status(500).json({ success: false, message: error.message });
-    }
-  };
+  try {
+    const { imageBase64, imageMimeType = 'image/png', targetLanguage = 'Spanish' } = req.body || {};
 
-module.exports = { detectObjects: detectObject, analyzeDrawing };
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ success: false, message: 'Drawing image data is required.' });
+    }
+    if (imageBase64.length > 5_500_000) {
+      return res.status(400).json({ success: false, message: 'Drawing image is too large.' });
+    }
+    if (!isValidImageMimeType(imageMimeType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported image format. Please use PNG or JPEG.',
+      });
+    }
+
+    const validLang = validateLanguage(targetLanguage, null);
+    if (!validLang) {
+      return res.status(400).json({ success: false, message: 'Unsupported target language.' });
+    }
+
+    const systemInstruction = `
+You are a friendly "Sketch & Learn" language tutor for LinguaCoach.
+Guess what the user drew and teach that word in ${validLang}.
+Return STRICT JSON matching this schema (no markdown, no extra text):
+{
+  "encouragement": "Short encouraging remark about the drawing",
+  "detectedObjects": [
+    {
+      "objectName": "Best English guess of the drawing",
+      "targetWord": "Word in ${validLang}",
+      "hindiTranslation": "Hindi word (optional helpful gloss)",
+      "pronunciation": "Simple phonetic pronunciation guide",
+      "example": "A natural short sentence in ${validLang}",
+      "exampleTranslation": "English translation of the example",
+      "quiz": {
+        "question": "A short multiple-choice question testing this word",
+        "options": ["Option A", "Option B", "Option C"],
+        "correctAnswer": "Exact matching option string"
+      }
+    }
+  ]
+}
+`.trim();
+
+    const aiData = await generateJSON({
+      systemInstruction,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: `Guess what I drew and teach the word in ${validLang}.` },
+            { inlineData: { data: imageBase64, mimeType: imageMimeType.toLowerCase() } },
+          ],
+        },
+      ],
+    });
+
+    const detectedObjects = Array.isArray(aiData.detectedObjects)
+      ? aiData.detectedObjects.slice(0, 1).map((obj) => ({
+          objectName: sanitizeString(obj.objectName, 80) || 'Sketch',
+          targetWord: sanitizeString(obj.targetWord, 120) || '',
+          hindiTranslation: sanitizeString(obj.hindiTranslation, 120) || '',
+          pronunciation: sanitizeString(obj.pronunciation, 120) || '',
+          example: sanitizeString(obj.example, 300) || '',
+          exampleTranslation: sanitizeString(obj.exampleTranslation, 300) || '',
+          quiz:
+            obj.quiz && obj.quiz.question && Array.isArray(obj.quiz.options) && obj.quiz.options.length >= 2
+              ? {
+                  question: sanitizeString(obj.quiz.question, 250),
+                  options: obj.quiz.options.map((o) => sanitizeString(String(o), 100)).filter(Boolean).slice(0, 4),
+                  correctAnswer: sanitizeString(obj.quiz.correctAnswer, 100),
+                }
+              : null,
+        }))
+      : [];
+
+    if (detectedObjects.length === 0) {
+      return res.status(422).json({
+        success: false,
+        message: 'Could not recognize the sketch. Try drawing a little larger and clearer.',
+      });
+    }
+
+    if (req.user?.id) {
+      await recordLearningActivity({
+        userId: req.user.id,
+        targetLanguage: validLang,
+        xpEarned: 10,
+        statIncrements: { objectsDetected: 1 },
+        skillUpdates: { vocabulary: 75 },
+        minutesStudied: 2,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        encouragement: sanitizeString(aiData.encouragement, 200) || 'Nice sketch!',
+        detectedObjects,
+      },
+    });
+  } catch (error) {
+    const formatted = formatGeminiError(error);
+    return res.status(formatted.status).json({ success: false, message: formatted.message });
+  }
+};
+
+module.exports = { detectObjects, analyzeDrawing };

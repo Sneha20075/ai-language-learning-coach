@@ -33,7 +33,12 @@ const userSchema = new mongoose.Schema(
       enum: ['Beginner', 'Intermediate', 'Advanced'],
       default: 'Beginner',
     },
-    // Progress tracking
+    role: {
+      type: String,
+      enum: ['user', 'admin'],
+      default: 'user',
+    },
+    // Progress tracking (mirrored from Progress collection, which is the single source of truth)
     totalXP: {
       type: Number,
       default: 0,
@@ -44,7 +49,6 @@ const userSchema = new mongoose.Schema(
     },
     lastActiveDate: {
       type: Date,
-      default: Date.now,
     },
   },
   {

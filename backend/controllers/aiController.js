@@ -1,197 +1,213 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 const User = require('../models/User');
-const Progress = require('../models/Progress');
+const { generateJSON, formatGeminiError } = require('../services/geminiService');
+const { getOrCreateProgress, recordLearningActivity } = require('../utils/progressHelper');
+const { isValidImageMimeType, sanitizeString, validateLanguage } = require('../utils/validation');
 
+const PERSONALITY_INSTRUCTIONS = {
+  'Friendly Buddy':
+    'Be warm, encouraging, casual, and conversational. Praise effort clearly and explain grammar gently like a supportive friend.',
+  'Strict Teacher':
+    'Be formal, precise, and rigorous. Focus heavily on exact grammar, tense accuracy, punctuation, and formal register. Do not gloss over small mistakes.',
+  'Cyberpunk Mentor':
+    'Adopt a sharp, witty, futuristic mentor tone with subtle tech/street-smart flair (e.g., calling sentences "signals" or mistakes "glitches" occasionally). Keep every grammar correction crystal clear, accurate, and easy for a college student to understand—never let style obscure the lesson.',
+};
 
-// ─── Smart Local Coaching Engine (Fallback) ──────────────────────────────────
-function localCoach(prompt) {
-  const text = prompt.trim();
-  const words = text.split(/\s+/).length;
-  
-  let response = `━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  response += `👋 **LinguaCoach AI (Offline Mode)**\n\n`;
-  response += `I analyzed your message ("${text}"). Since I'm currently in a limited offline mode, I can't provide a deep linguistic analysis yet.\n\n`;
-  
-  if (words < 3) {
-    response += `🗣️ It looks like a short greeting or phrase. Try writing a full sentence for better practice!\n\n`;
-  } else {
-    response += `📝 Great effort on that sentence! I've noted it for when my AI engine is fully back online.\n\n`;
-  }
+const MODE_INSTRUCTIONS = {
+  'Casual Conversation': 'Hold a natural back-and-forth conversation while gently correcting errors.',
+  'Interview Roleplay': 'Stay in character as a professional interviewer asking realistic follow-up questions.',
+  'Travel Scenario': 'Stay in character as a local host, waiter, ticket agent, or guide helping the learner navigate a travel scenario.',
+  'Grammar Audit': 'Prioritize a detailed grammar, syntax, and natural-phrasing review of the learner message.',
+};
 
-  response += `⚠️ **System Note:** Gemini AI is not responding. This usually means the API key in \`.env\` is either invalid, expired, or has reached its free tier limit.\n\n`;
-  response += `📊 Your current level: B1 (Intermediate)\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
-
-  return {
-    message: response,
-    metrics: { Grammar: 60, Logic: 60, Persuasion: 60 }
-  };
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  return history
+    .filter((item) => item && typeof item.text === 'string' && (item.sender === 'user' || item.sender === 'ai'))
+    .slice(-10)
+    .map((item) => ({
+      role: item.sender === 'ai' ? 'model' : 'user',
+      parts: [{ text: item.text.slice(0, 1200) }],
+    }));
 }
 
-// ─── Main Controller ─────────────────────────────────────────────────────────
-const chatWithAI = async (req, res) => {
-  const { prompt, imageBase64, imageMimeType, mode, language } = req.body;
-  const userId = req.user?.id;
+function clampScore(value, fallback = 0) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
 
+const chatWithAI = async (req, res) => {
   try {
-    // 1. Fetch User Context for Personalization
-    let userContext = "";
-    if (userId) {
-      const user = await User.findById(userId);
-      const progress = await Progress.findOne({ user: userId });
-      
-      if (user) {
-        userContext = `
-[USER MEMORY]
-- User Name: ${user.name}
-- Native: ${user.nativeLanguage} | Learning: ${user.targetLanguage}
-- Level: ${user.proficiencyLevel}
-- Experience: ${user.totalXP} XP | Streak: ${user.streak} days
-${progress && progress.pastMistakes?.length > 0 ? `- Recent Errors: ${progress.pastMistakes.slice(-3).map(m => m.error).join(', ')}` : ""}
-`;
+    const userId = req.user?.id;
+    const prompt = sanitizeString(req.body?.prompt, 2000);
+    const { imageBase64, imageMimeType, mode, language, personality, history } = req.body || {};
+
+    if (!prompt && !imageBase64) {
+      return res.status(400).json({ success: false, message: 'Please enter a message or attach an image.' });
+    }
+
+    if (imageBase64) {
+      if (typeof imageBase64 !== 'string' || imageBase64.length > 5_500_000) {
+        return res.status(400).json({ success: false, message: 'Image is invalid or too large (max 4MB).' });
+      }
+      if (!isValidImageMimeType(imageMimeType)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Unsupported image format. Please upload a JPEG, PNG, WebP, or GIF image.',
+        });
       }
     }
 
-    const personality = req.body.personality || 'Friendly Buddy';
-    const sessionMode = mode || 'Casual Conversation';
-    const targetLang = language || 'English';
+    const user = userId ? await User.findById(userId).select('-password') : null;
+    const validLang = validateLanguage(language || user?.targetLanguage || 'Spanish', null);
+    if (!validLang) {
+      return res.status(400).json({ success: false, message: 'Unsupported target language.' });
+    }
 
-    // 2. LINGUACOACH AI MASTER INSTRUCTIONS (PREMIUM EDITION)
-    const masterInstruction = `
-You are LinguaCoach AI — an elite, multi-lingual language intelligence coach.
-Your current personality profile is: **${personality}**.
-The session mode is: **${sessionMode}**.
+    const selectedPersonality =
+      Object.prototype.hasOwnProperty.call(PERSONALITY_INSTRUCTIONS, personality)
+        ? personality
+        : 'Friendly Buddy';
+    const selectedMode =
+      Object.prototype.hasOwnProperty.call(MODE_INSTRUCTIONS, mode)
+        ? mode
+        : 'Casual Conversation';
 
-Your mission is to help users master ${targetLang} (or any language they speak) with precision and natural fluency.
+    let userContext = '';
+    if (userId && user) {
+      const progress = await getOrCreateProgress(userId, validLang);
+      const recentMistakes = (progress.pastMistakes || [])
+        .slice(-3)
+        .map((m) => `${m.error} -> ${m.correction}`)
+        .join('; ');
+
+      userContext = [
+        `Learner name: ${user.name}`,
+        `Native language: ${user.nativeLanguage || 'English'}`,
+        `Target language: ${validLang}`,
+        `Proficiency level: ${user.proficiencyLevel || 'Beginner'}`,
+        recentMistakes ? `Recent recurring mistakes: ${recentMistakes}` : 'Recent mistakes: none yet',
+      ].join('\n');
+    }
+
+    const systemInstruction = `
+You are LinguaCoach AI, a practical multilingual language coach.
+Personality: ${selectedPersonality}
+Personality direction: ${PERSONALITY_INSTRUCTIONS[selectedPersonality]}
+Session mode: ${selectedMode}
+Mode direction: ${MODE_INSTRUCTIONS[selectedMode]}
 
 ${userContext}
 
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🧠 CORE BEHAVIOR & INTELLIGENCE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-1. **Personality Alignment**: Adapt your tone to be ${personality === 'Strict Teacher' ? 'professional, rigorous, and focused on formal accuracy' : 'supportive, casual, and focused on practical communication'}.
-2. **Mode Awareness**: If in 'Roleplay' or 'Interview' mode, stay in character. If the user stops the roleplay, transition back to coach mode.
-3. **Language Detection**: You are a native speaker of ALL languages. Respond in the language the user is practicing, but provide translations or explanations in their native language if they seem stuck.
-4. **Strict Correction**: If the user makes ANY mistake (grammar, spelling, syntax, or unnatural phrasing), you MUST point it out politely.
-5. **Suggestions**: Provide 2-3 better or more natural ways to say what the user intended.
-6. **Practice Mode**: Encourage the user to use new vocabulary or grammar points.
+Always respond with STRICT JSON matching this exact schema (no markdown fences, no extra keys):
+{
+  "reply": "Your main response in ${validLang} (or mixed with native language explanations if helpful for beginners). Keep it concise and engaging.",
+  "hasCorrection": true or false,
+  "correction": "Corrected version of the learner's sentence, or null if no mistake",
+  "explanation": "Short, clear explanation of why the correction helps, or null if no mistake",
+  "naturalPhrasing": "A more natural native-speaker way to express the same idea, or null",
+  "suggestions": ["Up to 2 short follow-up practice ideas"],
+  "dailyTip": "One brief, useful ${validLang} tip",
+  "scores": {
+    "grammar": 0-100,
+    "clarity": 0-100,
+    "fluency": 0-100
+  }
+}
 
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🎨 RESPONSE STRUCTURE (MANDATORY MARKDOWN)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Always use this structure for your replies:
+Only set "hasCorrection": true if the learner actually made a grammar, spelling, vocabulary, or phrasing mistake. Never invent mistakes.
+`.trim();
 
-### [Emoji] LinguaCoach Insight (${personality})
-[Your main response/answer here. Keep it encouraging and high-quality.]
+    const conversationContents = sanitizeHistory(history);
+    const currentParts = [
+      {
+        text: prompt || 'Please examine the attached image and help me describe it and learn vocabulary in my target language.',
+      },
+    ];
 
----
-#### 📝 Correction & Analysis
-[If no mistakes: "Your sentence is perfect! No corrections needed."]
-[If mistakes: 
-✅ **Correction**: [Corrected version]
-💡 **Why?**: [Simple linguistic explanation]
-🗣️ **Natural Phrasing**: [How a native would say it]]
-
----
-#### 🚀 Suggestions for Practice
-- [Suggestion 1: e.g., "Try using the word 'X' instead of 'Y'"]
-- [Suggestion 2: e.g., "Ask me about [Topic] to practice [Grammar Point]"]
-
----
-📊 **Level Progress**: [Level Name] (${userContext ? "XP Awarded!" : "Sign in to track XP"})
-⭐ **Daily Tip**: [A quick tip about ${targetLang} culture or grammar]
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-METRICS (HIDDEN DATA)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-ALWAYS end your response with this exact block for the system to process:
----METRICS---
-Grammar: [0-100]
-Logic: [0-100]
-Persuasion: [0-100]
-`;
-
-    // 3. Handle prompt dynamically
-    let finalPrompt = prompt;
-
-    const fullPrompt = `${masterInstruction}\n\nUser Input: ${finalPrompt}`;
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    console.log(`[AI CHAT] Request received. Key detected: ${apiKey ? apiKey.substring(0, 8) + '...' : 'NONE'}`);
-    
-    if (apiKey) {
-      console.log(`[AI CHAT] Using Gemini API Key: ${apiKey.substring(0, 5)}...`);
-      const genAI = new GoogleGenerativeAI(apiKey);
-      try {
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-        const contentParts = [fullPrompt];
-        
-        if (imageBase64) {
-          contentParts.push({
-            inlineData: { data: imageBase64, mimeType: imageMimeType || 'image/jpeg' }
-          });
-        }
-
-        const result = await model.generateContent(contentParts);
-        const responseText = result.response.text();
-
-        if (responseText) {
-          let message = responseText;
-          let metrics = { Grammar: 75, Logic: 75, Persuasion: 75 };
-
-          if (responseText.includes('---METRICS---')) {
-            const parts = responseText.split(/---METRICS---/i);
-            message = parts[0].trim();
-            if (parts[1]) {
-              metrics.Grammar = parseInt(parts[1].match(/Grammar:\s*(\d+)/i)?.[1] || 75);
-              metrics.Logic = parseInt(parts[1].match(/Logic:\s*(\d+)/i)?.[1] || 75);
-              metrics.Persuasion = parseInt(parts[1].match(/Persuasion:\s*(\d+)/i)?.[1] || 75);
-            }
-          }
-
-          // XP & Mistake Tracking
-          if (userId) {
-            await User.findByIdAndUpdate(userId, { $inc: { totalXP: 10 } });
-            
-            if (message.includes('✅ Correction:')) {
-               try {
-                  const corrMatch = message.match(/✅ Correction:\s*(.*)/i);
-                  const expMatch = message.match(/💡 Explanation:\s*(.*)/i);
-                  if (corrMatch) {
-                    await Progress.findOneAndUpdate(
-                      { user: userId },
-                      { 
-                        $push: { pastMistakes: { error: prompt, correction: corrMatch[1], explanation: expMatch ? expMatch[1] : "" } },
-                        $setOnInsert: { targetLanguage: targetLang }
-                      },
-                      { upsert: true }
-                    );
-                  }
-               } catch (e) { console.warn("Mistake logging failed"); }
-            }
-          }
-
-          return res.json({ success: true, data: message, metrics });
-        }
-      } catch (apiErr) {
-        console.error('GEMINI API ERROR:', apiErr.message);
-        // If quota exceeded, show a clear message instead of silent fallback
-        if (apiErr.message && apiErr.message.includes('429')) {
-          return res.json({ 
-            success: true, 
-            data: `⚠️ **API Quota Exceeded**\n\nYour Gemini API free tier limit has been reached for today.\n\n**Fix:** Go to [Google AI Studio](https://aistudio.google.com/apikey) and generate a new API key, then update your \`backend/.env\` file.\n\nYour code is working perfectly — this is only an API quota issue!`, 
-            metrics: { Grammar: 75, Logic: 75, Persuasion: 75 },
-            isLocal: true 
-          });
-        }
-        console.warn('API Error, using local coach.');
-      }
+    if (imageBase64) {
+      currentParts.push({
+        inlineData: {
+          data: imageBase64,
+          mimeType: imageMimeType.toLowerCase(),
+        },
+      });
     }
 
-    const fallback = localCoach(prompt);
-    return res.json({ success: true, data: fallback.message, metrics: fallback.metrics, isLocal: true });
+    conversationContents.push({
+      role: 'user',
+      parts: currentParts,
+    });
 
+    const aiData = await generateJSON({
+      contents: conversationContents,
+      systemInstruction,
+    });
+
+    const reply = sanitizeString(aiData.reply, 3000) || 'I could not generate a reply. Please try again.';
+    const hasCorrection = Boolean(aiData.hasCorrection && aiData.correction);
+    const correction = hasCorrection ? sanitizeString(aiData.correction, 500) : null;
+    const explanation = hasCorrection ? sanitizeString(aiData.explanation, 600) : null;
+    const naturalPhrasing = aiData.naturalPhrasing ? sanitizeString(aiData.naturalPhrasing, 500) : null;
+    const suggestions = Array.isArray(aiData.suggestions)
+      ? aiData.suggestions.map((s) => sanitizeString(String(s), 200)).filter(Boolean).slice(0, 3)
+      : [];
+    const dailyTip = aiData.dailyTip ? sanitizeString(aiData.dailyTip, 300) : null;
+
+    const scores = {
+      grammar: clampScore(aiData.scores?.grammar, 75),
+      clarity: clampScore(aiData.scores?.clarity, 75),
+      fluency: clampScore(aiData.scores?.fluency, 75),
+    };
+    const averageScore = Math.round((scores.grammar + scores.clarity + scores.fluency) / 3);
+
+    let updatedProgress = null;
+    if (userId) {
+      updatedProgress = await recordLearningActivity({
+        userId,
+        targetLanguage: validLang,
+        xpEarned: 10,
+        statIncrements: { roleplaySessions: 1 },
+        skillUpdates: {
+          grammar: scores.grammar,
+          speaking: scores.fluency,
+          reading: scores.clarity,
+        },
+        roleplayScore: averageScore,
+        mistake:
+          hasCorrection && prompt
+            ? {
+                error: prompt,
+                correction,
+                explanation: explanation || '',
+              }
+            : null,
+        minutesStudied: 2,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        reply,
+        hasCorrection,
+        correction,
+        explanation,
+        naturalPhrasing,
+        suggestions,
+        dailyTip,
+        scores,
+        xpEarned: userId ? 10 : 0,
+        totalXP: updatedProgress?.totalXP,
+        currentStreak: updatedProgress?.currentStreak,
+      },
+    });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    const formatted = formatGeminiError(error);
+    return res.status(formatted.status).json({
+      success: false,
+      message: formatted.message,
+    });
   }
 };
 
